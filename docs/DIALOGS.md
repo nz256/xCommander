@@ -148,21 +148,24 @@ endif
 
 ---
 
-## 5. Control Unix Socket `XC_SOCK` (External IPC for Running `xc`)
+## 5. Control Unix Socket `XC_SOCK` & Unified Client `xc -S` (`--send`)
 
-At startup, each `xCommander` instance opens `/tmp/xc_<pid>.sock` (and updates `/tmp/xc_latest.sock`), exporting its path to **`XC_SOCK`**. Any external Python/C/Bash script can send `:dialog` commands (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`) or panel commands (`cd <path>`, `reload`, `view <file>`, `edit <file>`) and receive responses (`OK`, `OK:<result>`, or `CANCEL`) without spawning a new `xc` process:
+At startup, each `xCommander` instance opens `/tmp/xc_<pid>.sock` (and updates `/tmp/xc_latest.sock`), exporting its path to **`XC_SOCK`**.
+
+To avoid manual socket boilerplate in Python/Bash/C scripts, use **`xc -S <command>`** (or `--send`):
+- If launched from inside `xc` (`$XC_SOCK`) or alongside a running instance (`/tmp/xc_latest.sock`), the command is delivered over the socket in ~1 ms.
+- If no `xc` instance is running yet (e.g. launched from FAR or a plain terminal), `xc -S` automatically spawns a new `xc` window in Kitty/xterm, waits for the socket to become ready, and executes the exact same command.
 
 ```python
-import os, socket
+import os, subprocess
 
-if os.fork() > 0:
-    os._exit(0)  # immediately return control if launched from inside xc
+if os.environ.get("XC_SOCK") and os.fork() > 0:
+    os._exit(0)  # immediately release the panel when launched from inside xc
 
-def xc_cmd(cmd):
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(os.environ.get("XC_SOCK", "/tmp/xc_latest.sock"))
-        s.sendall((cmd + "\n").encode())
-        return s.recv(4096).decode().strip()
-
-print(xc_cmd('image "Live Raster" /dev/shm/frame_1920x1080.rgba "Save|Close"'))
+res = subprocess.run(
+    ["xc", "-S", 'image "Live Raster" /dev/shm/frame_1920x1080.rgba "Save|Close"'],
+    text=True, capture_output=True
+)
+print(res.stdout.strip())  # OK:Save or CANCEL
 ```
+Supported commands via socket / `xc -S`: any dialog (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`, `script.dialog`) as well as panel commands (`cd <path>`, `reload`, `view <file>`, `edit <file>`, `ping`) and non-blocking top-right status toast notifications: `status [sec] [info|ok|warn|err|pair=N] Text...` (`0` = persistent, empty `status` = dismiss).

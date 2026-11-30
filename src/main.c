@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <locale.h>
@@ -745,6 +746,7 @@ typedef struct {
 	int view_mode;
 	int view_line;
 	int dialog_mode;
+	const char *send_cmd;
 	int dialog_confirm;
 	int dialog_form;
 	int dialog_input;
@@ -805,6 +807,10 @@ static int parse_startup_args(int argc, char **argv, StartupOpts *opts) {
 		}
 		if (strncmp(argv[i], "--bg=", 5) == 0) {
 			opts->dialog_bg = argv[i] + 5;
+			continue;
+		}
+		if ((strcmp(argv[i], "-S") == 0 || strcmp(argv[i], "--send") == 0) && i + 1 < argc) {
+			opts->send_cmd = argv[++i];
 			continue;
 		}
 		if (strcmp(argv[i], "-D") == 0 || strcmp(argv[i], "--dialog") == 0) {
@@ -928,7 +934,43 @@ static void ctrl_sock_handle(void) {
 		char *cmd = buf;
 		while (*cmd == ' ' || *cmd == '\t') cmd++;
 		char resp[2048] = "OK\n";
-		if (strncmp(cmd, "cd ", 3) == 0 && active_panel) {
+		if (strcmp(cmd, "status") == 0 || strncmp(cmd, "status ", 7) == 0) {
+			const char *p = (cmd[6] == '\0') ? "" : (cmd + 7);
+			int ttl = 4, pair = 2;
+			for (int step = 0; step < 2; step++) {
+				while (*p == ' ' || *p == '\t') p++;
+				char *endp = NULL;
+				if (*p >= '0' && *p <= '9') {
+					long v = strtol(p, &endp, 10);
+					if (endp != p && (*endp == ' ' || *endp == '\t' || *endp == '\0')) {
+						ttl = (int)v; p = endp; continue;
+					}
+				}
+				if (strncmp(p, "info", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) { pair = 2; p += 4; continue; }
+				if (strncmp(p, "cyan", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) { pair = 2; p += 4; continue; }
+				if (strncmp(p, "ok", 2) == 0 && (p[2] == ' ' || p[2] == '\t')) { pair = 12; p += 2; continue; }
+				if (strncmp(p, "green", 5) == 0 && (p[5] == ' ' || p[5] == '\t')) { pair = 12; p += 5; continue; }
+				if (strncmp(p, "warn", 4) == 0 && (p[4] == ' ' || p[4] == '\t')) { pair = 86; p += 4; continue; }
+				if (strncmp(p, "yellow", 6) == 0 && (p[6] == ' ' || p[6] == '\t')) { pair = 86; p += 6; continue; }
+				if (strncmp(p, "err", 3) == 0 && (p[3] == ' ' || p[3] == '\t')) { pair = 17; p += 3; continue; }
+				if (strncmp(p, "red", 3) == 0 && (p[3] == ' ' || p[3] == '\t')) { pair = 17; p += 3; continue; }
+				if (strncmp(p, "pair=", 5) == 0) {
+					long pv = strtol(p + 5, &endp, 10);
+					if (endp != p + 5 && (*endp == ' ' || *endp == '\t') && pv > 0) { pair = (int)pv; p = endp; continue; }
+				}
+				break;
+			}
+			while (*p == ' ' || *p == '\t') p++;
+			size_t plen = strlen(p);
+			char clean[512];
+			if (plen >= 2 && ((p[0] == '"' && p[plen - 1] == '"') || (p[0] == '\x27' && p[plen - 1] == '\x27')))
+				snprintf(clean, sizeof(clean), "%.*s", (int)(plen - 2), p + 1);
+			else
+				snprintf(clean, sizeof(clean), "%s", p);
+			ui_set_status_toast(clean, ttl, pair);
+		} else if (strcmp(cmd, "ping") == 0) {
+			snprintf(resp, sizeof(resp), "PONG\n");
+		} else if (strncmp(cmd, "cd ", 3) == 0 && active_panel) {
 			change_directory(active_panel, cmd + 3);
 		} else if (strcmp(cmd, "reload") == 0) {
 			reload_panels_keep_cursor();
@@ -954,12 +996,57 @@ static void ctrl_sock_handle(void) {
 	close(cfd);
 }
 
+static int xc_sock_try(const char *sock_path, const char *cmd, char *out, size_t out_sz) {
+	if (!sock_path || !sock_path[0]) return -1;
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return -1;
+	struct sockaddr_un addr; memset(&addr, 0, sizeof(addr));
+	addr.sun_family = AF_UNIX;
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock_path);
+	if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) { close(fd); return -1; }
+	size_t clen = strlen(cmd);
+	if (write(fd, cmd, clen) < 0 || write(fd, "\n", 1) < 0) { close(fd); return -1; }
+	ssize_t n = read(fd, out, out_sz - 1);
+	close(fd);
+	if (n <= 0) return -1;
+	out[n] = 0;
+	return 0;
+}
+
+static int run_send_client(const char *cmd) {
+	char resp[4096] = {0};
+	const char *env_s = getenv("XC_SOCK");
+	if (env_s && xc_sock_try(env_s, cmd, resp, sizeof(resp)) == 0) goto done;
+	if (xc_sock_try("/tmp/xc_latest.sock", cmd, resp, sizeof(resp)) == 0) goto done;
+
+	char self[MAX_PATH] = "xc";
+	ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (len > 0) self[len] = 0;
+	char launch[MAX_PATH + 128];
+	snprintf(launch, sizeof(launch), "( kitty --detach \"%s\" || xterm -e \"%s\" ) >/dev/null 2>&1 &", self, self);
+	if (system(launch) != 0) {}
+
+	for (int i = 0; i < 120; i++) {
+		usleep(25000);
+		char pong[64] = {0};
+		if (xc_sock_try("/tmp/xc_latest.sock", "ping", pong, sizeof(pong)) == 0 && strncmp(pong, "PONG", 4) == 0) {
+			if (xc_sock_try("/tmp/xc_latest.sock", cmd, resp, sizeof(resp)) == 0) goto done;
+		}
+	}
+	fprintf(stderr, "xc: timeout waiting for socket\n");
+	return 1;
+done:
+	printf("%s", resp);
+	return (strncmp(resp, "CANCEL", 6) == 0) ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
 	char start_cwd[MAX_PATH] = "";
 	(void)!getcwd(start_cwd, sizeof(start_cwd));
 	StartupOpts opts;
 	int arg_res = parse_startup_args(argc, argv, &opts);
 	if (arg_res != 0) return (arg_res > 0) ? 0 : 1;
+	if (opts.send_cmd) return run_send_client(opts.send_cmd);
 
 	char pipe_tmp[64] = "";
 	int dialog_stdin = (opts.dialog_mode && ((opts.dialog_arg1 && strcmp(opts.dialog_arg1, "-") == 0) || (opts.dialog_arg2 && strcmp(opts.dialog_arg2, "-") == 0)));
@@ -1175,6 +1262,7 @@ int main(int argc, char **argv) {
 	refresh();
 
 	cmdline_init();
+	signal(SIGINT, SIG_IGN);
 	ctrl_sock_init();
 	static char last_prompt_dir[MAX_PATH] = "";
 	char tracked_l[MAX_PATH] = "", tracked_r[MAX_PATH] = "";

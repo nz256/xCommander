@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE
 #include <fcntl.h>
 #include <unistd.h>
+#include <time.h>
 #include <termios.h>
 #include <sys/select.h>
 #include <stdlib.h>
@@ -323,6 +324,7 @@ static KeyAction parse_csi(const char *seq) {
 }
 
 extern int g_inotify_fd;
+extern time_t g_status_toast_until;
 int g_ctrl_sock_fd = -1;
 
 static int poll_stdin_or_inotify(void) {
@@ -340,7 +342,16 @@ static int poll_stdin_or_inotify(void) {
 			FD_SET(g_ctrl_sock_fd, &fds);
 			if (g_ctrl_sock_fd > maxfd) maxfd = g_ctrl_sock_fd;
 		}
-		int r = select(maxfd + 1, &fds, NULL, NULL, NULL);
+		struct timeval toast_tv, *ptv = NULL;
+		if (g_status_toast_until > 0) {
+			time_t now = time(NULL);
+			if (now >= g_status_toast_until) return 2;
+			toast_tv.tv_sec = g_status_toast_until - now;
+			toast_tv.tv_usec = 50000;
+			ptv = &toast_tv;
+		}
+		int r = select(maxfd + 1, &fds, NULL, NULL, ptv);
+		if (r == 0 && ptv != NULL) return 2;
 		if (r < 0) {
 			if (errno == EINTR) return 0;
 			return 1;

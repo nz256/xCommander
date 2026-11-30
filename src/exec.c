@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <termios.h>
 #include <unistd.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -904,7 +905,9 @@ void execute_system_command(const char *cmd) {
 	}
 	input_restore_sane();
 	fflush(stdout);
+	signal(SIGINT, SIG_DFL);
 	system(full_cmd);
+	signal(SIGINT, SIG_IGN);
 	if (clean_rc[0] != '\0') unlink(clean_rc);
 	unsetenv("XC_PWD_FILE");
 	unsetenv("XC_OTHER_PWD_FILE");

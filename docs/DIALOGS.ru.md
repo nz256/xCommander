@@ -148,21 +148,24 @@ endif
 
 ---
 
-## 5. Управляющий Unix-сокет `XC_SOCK` (внешнее управление запущенным `xc`)
+## 5. Управляющий Unix-сокет `XC_SOCK` и клиент `xc -S` (`--send`)
 
-При старте каждый экземпляр `xCommander` открывает Unix-сокет `/tmp/xc_<pid>.sock` (и обновляет симлинк `/tmp/xc_latest.sock`), экспортируя путь в переменную окружения **`XC_SOCK`**. Любой внешний скрипт на Python/C/Bash может отправлять туда команды `:dialog` (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`) или команды панелей (`cd <путь>`, `reload`, `view <файл>`, `edit <файл>`) и получать ответ (`OK`, `OK:<результат>` или `CANCEL`) без запуска нового процесса `xc`:
+При старте каждый экземпляр `xCommander` открывает Unix-сокет `/tmp/xc_<pid>.sock` (и обновляет симлинк `/tmp/xc_latest.sock`), экспортируя путь в **`XC_SOCK`**.
+
+Чтобы внешним скриптам на Python/Bash/C не приходилось вручную работать с сокетами и проверять, запущен ли `xc`, предусмотрен единый флаг **`xc -S <команда>`** (или `--send`):
+- Если скрипт запущен изнутри `xc` (`$XC_SOCK`) или рядом уже открыт `xc` (`/tmp/xc_latest.sock`) — команда мгновенно уходит в сокет за 1 мс.
+- Если ни один `xc` ещё не запущен (например, запуск из FAR или чистого терминала) — `xc -S` сам поднимает новое окно `xc` в Kitty/xterm, дожидается готовности сокета и выполняет ту же самую команду.
 
 ```python
-import os, socket
+import os, subprocess
 
-if os.fork() > 0:
-    os._exit(0)  # если скрипт запущен из самого xc — сразу возвращаем управление
+if os.environ.get("XC_SOCK") and os.fork() > 0:
+    os._exit(0)  # мгновенно отпускаем панель при запуске изнутри xc
 
-def xc_cmd(cmd):
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(os.environ.get("XC_SOCK", "/tmp/xc_latest.sock"))
-        s.sendall((cmd + "\n").encode())
-        return s.recv(4096).decode().strip()
-
-print(xc_cmd('image "Live Raster" /dev/shm/frame_1920x1080.rgba "Сохранить|Закрыть"'))
+res = subprocess.run(
+    ["xc", "-S", 'image "Live Raster" /dev/shm/frame_1920x1080.rgba "Сохранить|Закрыть"'],
+    text=True, capture_output=True
+)
+print(res.stdout.strip())  # OK:Сохранить или CANCEL
 ```
+Поддерживаемые команды через сокет / `xc -S`: любые диалоги (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`, `script.dialog`), а также команды панелей (`cd <путь>`, `reload`, `view <файл>`, `edit <файл>`, `ping`) и неблокирующую плашку уведомлений в правом верхнем углу: `status [сек] [info|ok|warn|err|pair=N] Текст...` (`0` — не скрывать автоматически, пустой `status` — убрать плашку).

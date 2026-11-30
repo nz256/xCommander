@@ -214,7 +214,8 @@ static void ui_init_ex(int overlay) {
 		init_pair(18, 213, 18);  /* Синтаксис: директивы и константы (ярко-пурпурный) */
 		init_pair(19, 118, 18);  /* Синтаксис: операторы и скобки (ярко-салатовый) */
 		init_pair(84, 67, 18);   /* Скрытые файлы/папки (приглушённый голубой на тёмно-синем) */
-		init_pair(85, 18, 37);   /* Скрытые файлы/папки под курсором */
+		init_pair(85, 18, 37);
+		init_pair(86, 16, 226);   /* Скрытые файлы/папки под курсором */
 		static const short ext_fg[32] = {
 			196,  46,  51, 201,  88,  22,  23,  53,
 			208, 118,  45, 199, 130,  28,  24,  89,
@@ -765,6 +766,51 @@ static void ui_draw_cmd_suggest(int height, int width, int prompt_cols) {
 	attrset(A_NORMAL);
 }
 
+static char g_status_toast[512] = "";
+time_t g_status_toast_until = 0;
+static int g_status_toast_pair = 2;
+
+void ui_set_status_toast(const char *msg, int ttl_sec, int color_pair) {
+	if (!msg || !msg[0]) {
+		g_status_toast[0] = '\0';
+		g_status_toast_until = 0;
+		return;
+	}
+	snprintf(g_status_toast, sizeof(g_status_toast), "%s", msg);
+	g_status_toast_until = (ttl_sec > 0) ? (time(NULL) + ttl_sec) : 0;
+	g_status_toast_pair = (color_pair > 0) ? color_pair : 2;
+}
+
+static void ui_draw_status_toast(int width) {
+	if (!g_status_toast[0]) return;
+	if (g_status_toast_until > 0 && time(NULL) >= g_status_toast_until) {
+		g_status_toast[0] = '\0';
+		g_status_toast_until = 0;
+		return;
+	}
+	wchar_t wmsg[256] = {0};
+	mbstowcs(wmsg, g_status_toast, 255);
+	int cols = wcswidth(wmsg, 255);
+	if (cols < 0) cols = (int)wcslen(wmsg);
+	int max_cols = width - 8;
+	if (max_cols < 8) return;
+	while (cols > max_cols && wcslen(wmsg) > 0) {
+		wmsg[wcslen(wmsg) - 1] = L'\0';
+		cols = wcswidth(wmsg, 255);
+		if (cols < 0) cols = (int)wcslen(wmsg);
+	}
+	int box_w = cols + 4;
+	int sx = width - box_w - 1;
+	if (sx < 1) sx = 1;
+	attrset(COLOR_PAIR(g_status_toast_pair) | A_BOLD);
+	mvaddch(1, sx, '[');
+	mvaddch(1, sx + 1, ' ');
+	mvaddwstr(1, sx + 2, wmsg);
+	mvaddch(1, sx + 2 + cols, ' ');
+	mvaddch(1, sx + 3 + cols, ']');
+	attrset(A_NORMAL);
+}
+
 void draw_screen(void) {
 	bkgd(COLOR_PAIR(1));
 	attrset(COLOR_PAIR(1));
@@ -814,6 +860,7 @@ void draw_screen(void) {
 	draw_fkey_bar(height - 1, width);
 
 	ui_draw_cmd_suggest(height, width, prompt_cols);
+	ui_draw_status_toast(width);
 
 	int cursor_x = prompt_cols + (cmd_pos - cmd_scroll);
 	if (cursor_x >= width) cursor_x = width - 1;
@@ -1173,8 +1220,10 @@ int ui_dialog_image(const char *title, const char *img_path, int req_fmt, int re
 		snprintf(hdr, sizeof(hdr), "%s [%s %dx%d %dx]", title, kimg.fmt_label, kimg.width, kimg.height, zoom);
 		if (g_dialog_overlay) {
 			const char *base_esc = g_dialog_warn ? "\033[1;97;48;5;160m" : "\033[30;48;5;252m";
-			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ %.*s ", base_esc, start_y + 1, start_x + 1, box_w - 6, hdr);
-			int used = 4 + (int)strlen(hdr); if (used > box_w - 2) used = box_w - 2;
+			wchar_t whdr[512] = {0}; mbstowcs(whdr, hdr, 511);
+			int hl = (int)wcslen(whdr); if (hl > box_w - 6) hl = box_w - 6;
+			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ %.*ls ", base_esc, start_y + 1, start_x + 1, hl, whdr);
+			int used = 4 + hl;
 			for (int k = used; k < box_w - 1; k++) fputs("─", tty_out);
 			fputs("┐", tty_out);
 			for (int r = 0; r < img_r; r++) fprintf(tty_out, "\033[%d;%dH│%*s│", start_y + 2 + r, start_x + 1, box_w - 2, "");
@@ -1285,13 +1334,18 @@ int ui_dialog_buttons(const char *title, const char *text, const char **btns, in
 		const char *base_esc = g_dialog_warn ? "\033[1;97;48;5;160m" : "\033[30;48;5;252m";
 		fprintf(tty_out, "\033[s\033[?25l\033[?1000h\033[?1006h");
 		while (1) {
-			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ %.*s ", base_esc, start_y + 1, start_x + 1, box_w - 6, title);
-			int used = 4 + (tcols > box_w - 6 ? box_w - 6 : tcols);
+			wchar_t wttl[512] = {0}, wtxt[1024] = {0};
+			mbstowcs(wttl, title, 511);
+			int tl = (int)wcslen(wttl); if (tl > box_w - 6) tl = box_w - 6;
+			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ %.*ls ", base_esc, start_y + 1, start_x + 1, tl, wttl);
+			int used = 4 + tl;
 			for (int k = used; k < box_w - 1; k++) fputs("─", tty_out);
 			fputs("┐", tty_out);
 			if (has_txt) {
-				fprintf(tty_out, "\033[%d;%dH│ %.*s", start_y + 2, start_x + 1, box_w - 4, text);
-				for (int sp = pcols; sp < box_w - 4; sp++) fputc(' ', tty_out);
+				mbstowcs(wtxt, text, 1023);
+				int pl = (int)wcslen(wtxt); if (pl > box_w - 4) pl = box_w - 4;
+				fprintf(tty_out, "\033[%d;%dH│ %.*ls", start_y + 2, start_x + 1, pl, wtxt);
+				for (int sp = pl; sp < box_w - 4; sp++) fputc(' ', tty_out);
 				fputs(" │", tty_out);
 			}
 			fprintf(tty_out, "\033[%d;%dH│", start_y + btn_row + 1, start_x + 1);

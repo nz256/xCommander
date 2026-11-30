@@ -8,6 +8,8 @@ void print_term_prompt_ex(const wchar_t *wcmd, int with_header);
 void draw_panel(Panel *p, int start_y, int start_x, int width, int height, int is_active);
 void draw_fkey_bar(int y, int width);
 void draw_screen(void);
+void ui_set_status_toast(const char *msg, int ttl_sec, int color_pair);
+extern time_t g_status_toast_until;
 int ui_confirm(const char *title, const char *msg);
 int ui_confirm_cancel(const char *title, const char *msg);
 int ui_multiline_paste(const char *text);
