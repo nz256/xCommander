@@ -18,6 +18,9 @@
 #include "panel.h"
 #include "widgets.h"
 #include "editor.h"
+extern char g_ed_last_search[128];
+extern int g_ed_last_case;
+extern int g_ed_last_regex;
 #include "viewer.h"
 #include <wctype.h>
 #include "exec.h"
@@ -298,6 +301,11 @@ int ui_find_files(const char *start_dir, char *out_path, size_t out_sz) {
 	find_walk_dir(&ctx, ctx.base_dir, "");
 
 	if (ctx.prog_win) { delwin(ctx.prog_win); ctx.prog_win = NULL; touchwin(stdscr); refresh(); }
+	if (ctx.text[0] != '\0') {
+		snprintf(g_ed_last_search, 128, "%s", ctx.text);
+		g_ed_last_case = ctx.case_sens;
+		g_ed_last_regex = 0;
+	}
 	if (ctx.count == 0) {
 		ui_message("Find Files", ctx.aborted ? "Search stopped (0 matches)" : "No matching files found");
 		free(ctx.items);

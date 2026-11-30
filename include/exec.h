@@ -25,5 +25,6 @@ size_t clipboard_paste_raw(char *out, size_t out_size);
 void clipboard_stage_files(const Panel *panel, int is_cut);
 int clipboard_has_files(void);
 int clipboard_paste_files(Panel *dst_panel);
+int clipboard_paste_image(Panel *dst_panel);
 
 #endif

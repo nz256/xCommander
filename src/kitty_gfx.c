@@ -1,0 +1,191 @@
+#define _GNU_SOURCE
+#include "xc.h"
+#include "kitty_gfx.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <unistd.h>
+#include <ctype.h>
+#include <sys/stat.h>
+
+static void b64_encode(const char *in, size_t len, char *out, size_t cap) {
+	static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	size_t j = 0;
+	for (size_t i = 0; i < len && j + 4 < cap; i += 3) {
+		uint32_t v = ((uint8_t)in[i]) << 16;
+		if (i + 1 < len) v |= ((uint8_t)in[i + 1]) << 8;
+		if (i + 2 < len) v |= (uint8_t)in[i + 2];
+		out[j++] = T[(v >> 18) & 63];
+		out[j++] = T[(v >> 12) & 63];
+		out[j++] = (i + 1 < len) ? T[(v >> 6) & 63] : '=';
+		out[j++] = (i + 2 < len) ? T[v & 63] : '=';
+	}
+	out[j] = '\0';
+}
+
+int kitty_gfx_supported(void) {
+	if (getenv("KITTY_WINDOW_ID")) return 1;
+	const char *term = getenv("TERM");
+	return (term && strstr(term, "kitty") != NULL);
+}
+
+int kitty_gfx_is_image_ext(const char *path) {
+	if (!path) return 0;
+	const char *dot = strrchr(path, '.');
+	if (!dot) return 0;
+	const char *exts[] = { ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff", ".tif", ".rgb", ".rgba", ".ppm", ".pam", NULL };
+	for (int i = 0; exts[i]; i++) if (strcasecmp(dot, exts[i]) == 0) return 1;
+	return 0;
+}
+
+static int parse_wh_from_name(const char *path, int *w, int *h) {
+	const char *base = strrchr(path, '/');
+	base = base ? base + 1 : path;
+	for (const char *p = base; *p; p++) {
+		if (isdigit((unsigned char)*p) && (p == base || !isalnum((unsigned char)p[-1]))) {
+			char *e1 = NULL; long vw = strtol(p, &e1, 10);
+			if (e1 > p && (*e1 == 'x' || *e1 == 'X') && isdigit((unsigned char)e1[1])) {
+				char *e2 = NULL; long vh = strtol(e1 + 1, &e2, 10);
+				if (e2 > e1 + 1 && !isalnum((unsigned char)*e2) && vw > 0 && vh > 0 && vw <= 65536 && vh <= 65536) {
+					*w = (int)vw; *h = (int)vh; return 1;
+				}
+			}
+		}
+	}
+	return 0;
+}
+
+static int read_png_dims(const char *path, int *w, int *h) {
+	FILE *f = fopen(path, "rb");
+	if (!f) return 0;
+	uint8_t hdr[24];
+	size_t n = fread(hdr, 1, 24, f);
+	fclose(f);
+	if (n < 24 || hdr[0] != 0x89 || hdr[1] != 'P' || hdr[2] != 'N' || hdr[3] != 'G') return 0;
+	*w = (hdr[16] << 24) | (hdr[17] << 16) | (hdr[18] << 8) | hdr[19];
+	*h = (hdr[20] << 24) | (hdr[21] << 16) | (hdr[22] << 8) | hdr[23];
+	return (*w > 0 && *h > 0);
+}
+
+static int extract_pnm_raw(const char *path, KittyImageInfo *out) {
+	FILE *f = fopen(path, "rb");
+	if (!f) return 0;
+	char magic[8] = {0};
+	if (fscanf(f, "%7s", magic) != 1) { fclose(f); return 0; }
+	int w = 0, h = 0, maxv = 0, fmt = 0;
+	if (strcmp(magic, "P6") == 0) {
+		int c;
+		while ((c = fgetc(f)) != EOF) {
+			if (isspace(c)) continue;
+			if (c == '#') { while ((c = fgetc(f)) != EOF && c != '\n'); continue; }
+			ungetc(c, f);
+			if (!w) { if (fscanf(f, "%d", &w) != 1) break; }
+			else if (!h) { if (fscanf(f, "%d", &h) != 1) break; }
+			else { if (fscanf(f, "%d", &maxv) == 1) fgetc(f); break; }
+		}
+		fmt = 24;
+	} else if (strcmp(magic, "P7") == 0) {
+		char line[256]; int depth = 0;
+		while (fgets(line, sizeof(line), f)) {
+			if (strncmp(line, "WIDTH ", 6) == 0) w = atoi(line + 6);
+			else if (strncmp(line, "HEIGHT ", 7) == 0) h = atoi(line + 7);
+			else if (strncmp(line, "DEPTH ", 6) == 0) depth = atoi(line + 6);
+			else if (strncmp(line, "ENDHDR", 6) == 0) break;
+		}
+		fmt = (depth == 4) ? 32 : 24;
+	}
+	if (w <= 0 || h <= 0 || !fmt) { fclose(f); return 0; }
+	size_t raw_sz = (size_t)w * (size_t)h * (fmt == 32 ? 4 : 3);
+	char tmp[64] = "/tmp/xc_pnm_XXXXXX";
+	int fd = mkstemp(tmp);
+	if (fd < 0) { fclose(f); return 0; }
+	FILE *wf = fdopen(fd, "wb");
+	char buf[65536]; size_t left = raw_sz;
+	while (left > 0) {
+		size_t r = fread(buf, 1, left < sizeof(buf) ? left : sizeof(buf), f);
+		if (r == 0) break;
+		fwrite(buf, 1, r, wf); left -= r;
+	}
+	fclose(wf); fclose(f);
+	if (left != 0) { unlink(tmp); return 0; }
+	out->valid = 1; out->fmt = fmt; out->width = w; out->height = h;
+	snprintf(out->path, sizeof(out->path), "%s", tmp);
+	snprintf(out->tmp_path, sizeof(out->tmp_path), "%s", tmp);
+	snprintf(out->fmt_label, sizeof(out->fmt_label), "%s", fmt == 32 ? "PAM/RGBA" : "PPM/RGB");
+	return 1;
+}
+
+int kitty_gfx_prepare(const char *filepath, int req_fmt, int req_w, int req_h, KittyImageInfo *out) {
+	memset(out, 0, sizeof(*out));
+	if (!filepath || !filepath[0]) return 0;
+	const char *dot = strrchr(filepath, '.');
+	if (req_fmt == 24 || req_fmt == 32 || (dot && (strcasecmp(dot, ".rgb") == 0 || strcasecmp(dot, ".rgba") == 0))) {
+		int fmt = req_fmt ? req_fmt : ((dot && strcasecmp(dot, ".rgba") == 0) ? 32 : 24);
+		int w = req_w, h = req_h;
+		if (w <= 0 || h <= 0) parse_wh_from_name(filepath, &w, &h);
+		struct stat st;
+		if (stat(filepath, &st) != 0 || st.st_size <= 0) return 0;
+		int bpp = (fmt == 32) ? 4 : 3;
+		if ((w <= 0 || h <= 0) && (st.st_size % bpp == 0)) {
+			off_t px = st.st_size / bpp;
+			static const int cw[] = { 7680, 5120, 4096, 3840, 2560, 2048, 1920, 1600, 1440, 1366, 1280, 1024, 800, 640, 512, 256, 0 };
+			for (int i = 0; cw[i]; i++) if (px % cw[i] == 0) { w = cw[i]; h = (int)(px / cw[i]); break; }
+		}
+		if (w <= 0 || h <= 0 || (off_t)w * h * bpp > st.st_size) return 0;
+		out->valid = 1; out->fmt = fmt; out->width = w; out->height = h;
+		snprintf(out->path, sizeof(out->path), "%s", filepath);
+		snprintf(out->fmt_label, sizeof(out->fmt_label), "%s", fmt == 32 ? "RGBA" : "RGB");
+		return 1;
+	}
+	if (dot && (strcasecmp(dot, ".ppm") == 0 || strcasecmp(dot, ".pam") == 0)) return extract_pnm_raw(filepath, out);
+	if (dot && strcasecmp(dot, ".png") == 0) {
+		out->valid = 1; out->fmt = 100;
+		read_png_dims(filepath, &out->width, &out->height);
+		snprintf(out->path, sizeof(out->path), "%s", filepath);
+		snprintf(out->fmt_label, sizeof(out->fmt_label), "PNG");
+		return 1;
+	}
+	char tmp[64] = "/tmp/xc_img_XXXXXX";
+	int fd = mkstemp(tmp);
+	if (fd < 0) return 0;
+	close(fd);
+	char cmd[MAX_PATH * 2 + 256];
+	snprintf(cmd, sizeof(cmd), "( magick \"%s\" png:\"%s\" || convert \"%s\" png:\"%s\" || ffmpeg -y -v error -i \"%s\" -frames:v 1 -f image2 -vcodec png \"%s\" ) >/dev/null 2>&1",
+		filepath, tmp, filepath, tmp, filepath, tmp);
+	if (system(cmd) != 0 || !read_png_dims(tmp, &out->width, &out->height)) { unlink(tmp); return 0; }
+	out->valid = 1; out->fmt = 100;
+	snprintf(out->path, sizeof(out->path), "%s", tmp);
+	snprintf(out->tmp_path, sizeof(out->tmp_path), "%s", tmp);
+	snprintf(out->fmt_label, sizeof(out->fmt_label), "%s", dot ? dot + 1 : "IMG");
+	return 1;
+}
+
+void kitty_gfx_draw(const KittyImageInfo *img, int row, int col, int cols, int rows, int cx, int cy, int cw, int ch) {
+	if (!img || !img->valid || cols < 1 || rows < 1) return;
+	char b64[8192];
+	b64_encode(img->path, strlen(img->path), b64, sizeof(b64));
+	FILE *tty = fopen("/dev/tty", "w");
+	if (!tty) tty = stdout;
+	fprintf(tty, "\033[s\033[?25l\033[%d;%dH\033_Ga=T,f=%d,t=f,c=%d,r=%d,C=1",
+		row + 1, col + 1, img->fmt, cols, rows);
+	if (img->fmt != 100 && img->width > 0 && img->height > 0) fprintf(tty, ",s=%d,v=%d", img->width, img->height);
+	if (cw > 0 && ch > 0) fprintf(tty, ",x=%d,y=%d,w=%d,h=%d", cx, cy, cw, ch);
+	fprintf(tty, ";%s\033\\\033[u", b64);
+	fflush(tty);
+	if (tty != stdout) fclose(tty);
+}
+
+void kitty_gfx_clear(void) {
+	FILE *tty = fopen("/dev/tty", "w");
+	if (!tty) tty = stdout;
+	fprintf(tty, "\033_Ga=d,d=A\033\\");
+	fflush(tty);
+	if (tty != stdout) fclose(tty);
+}
+
+void kitty_gfx_free(KittyImageInfo *img) {
+	if (!img) return;
+	if (img->tmp_path[0] != '\0') { unlink(img->tmp_path); img->tmp_path[0] = '\0'; }
+	img->valid = 0;
+}

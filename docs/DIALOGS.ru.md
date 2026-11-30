@@ -10,6 +10,7 @@
 * **Прозрачный ANSI-оверлей через `/dev/tty`**: без флага `--bg` окно рисуется поверх текущего вывода терминала без очистки экрана, а после закрытия экран и курсор полностью восстанавливаются.
 * **Чистый `stdout` для `$(...)`**: весь TUI-интерфейс в оверлее идёт напрямую в `/dev/tty`, поэтому `VAR=$(xc -D input ...)` и `CH=$(xc -D menu ...)` захватывают только введённый текст или выбранный пункт.
 * **Нативное выполнение внутри `xc`**: `:dialog` / `:D` рисуется поверх панелей в текущем процессе без запуска дочернего `xc`.
+* **Красная тема предупреждения (`--warn` / `-w` / `warn`)**: выделяет окно красным фоном (в стиле `sudo`-запроса) для критических действий.
 * **Фон `--bg <цвет>`**: поддержка имён цветов (`darkblue`, `black`, `cyan` и др.), индексов `0..255` и HEX-цветов (`#RRGGBB`).
 
 ---
@@ -17,7 +18,7 @@
 ## 2. Внешний CLI-режим: `xc -D` / `xc --dialog`
 
 ```bash
-xc -D [--bg <цвет>] <подкоманда> [аргументы...]
+xc -D [--bg <цвет>] [--warn|-w] <подкоманда> [аргументы...]
 ```
 
 ### 2.1. `msg` — Информационное окно (по умолчанию)
@@ -48,7 +49,22 @@ ENV=$(xc -D menu "Окружение" "dev" "staging" "prod") && echo "Сред�
 BRANCH=$(git branch --format='%(refname:short)' | xc -D menu "Ветка" -) && git checkout "$BRANCH"
 ```
 
-### 2.5. `form` — Запуск диалога из файла сценария (или `stdin`)
+### 2.5. `buttons` — Ряд кнопок действия
+Горизонтальный ряд кнопок (при пустом тексте `""` окно рисуется компактно в 3 строки). Управление: `Left`/`Right`, `Tab`, цифры `1..9`, клик мыши, `Enter`/`Space` или `Esc` (отмена, код `1`).
+```bash
+ACT=\$(xc -D buttons "Power" "" "light" "xgimi" "server" "all off")
+xc -D --warn buttons "Внимание" "Выберите действие:" "Сброс" "Выход"
+```
+
+### 2.6. `image` — Просмотр изображений и сырых `RGB`/`RGBA` растров (Kitty Graphics)
+Отображает `PNG` (напрямую без перекодирования), `JPG`/`WebP`/`GIF`/`BMP` (через `magick`/`ffmpeg`), а также сырые `RGB`/`RGBA` (по размерам `WxH` в имени или явным аргументам `rgb 1920x1080` / `rgba 1920x1080`) и `.ppm`/`.pam`. Управление: `+`/`-`/`0` (зум), `Shift+Стрелки` / `WASD` (панорамирование), `Left`/`Right`/`Tab` или цифры `1..9` (кнопки), `Esc` (закрыть).
+```bash
+ACT=\$(xc -D image "Карта высот" /tmp/dem.png "Сохранить" "Закрыть")
+xc -D image "Срез" /dev/shm/frame.raw rgba 1920x1080 "OK"
+:dialog image "Скриншот" docs/screenshot.png "Сохранить|Закрыть"
+```
+
+### 2.7. `form` — Запуск диалога из файла сценария (или `stdin`)
 Файл сценария может иметь любое имя (например, `deploy.dialog`):
 ```ini
 type=confirm           # msg | confirm | input | menu
@@ -71,7 +87,9 @@ items=dev|staging|prod # пункты через '|' для type=menu
 :dialog confirm "Вопрос" "Продолжить?"
 :dialog input "Заголовок" "Подсказка" "По умолчанию"
 :dialog menu "Выбор" "Пункт 1" "Пункт 2" "Пункт 3"
-:dialog form /путь/к/файлу.dialog
+:dialog buttons "Power" "" "light" "xgimi" "server" "all off"
+:dialog --warn confirm "Опасно" "Продолжить?"
+:dialog ~/.config/xcommander/power.dialog
 ```
 
 ### Подстановки `$(:dialog ...)` и цепочки `&&` (в `F2` и командной строке)
@@ -92,7 +110,7 @@ t:	Test Chain | VAL=$(:dialog input "Ввод" "Имя:" "test") && :dialog "Р�
 Любой файл `*.dialog` запускается напрямую по **`Enter`** в панелях `xCommander` (настроено в `~/.config/xcommander/assoc`), через **`:dialog file.dialog`** или из терминала через **`xc -D file.dialog`**.
 
 ### 4.1. Компактный однострочный синтаксис сценариев
-Каждая строка — отдельный шаг (`msg`, `confirm`, `input`, `menu`, `if`/`else`/`endif` или shell-команда `!`). Нажатие `Cancel` или `Esc` на любом шаге прерывает выполнение сценария:
+Каждая строка — отдельный шаг (`msg`, `confirm`, `input`, `menu`, `buttons`, присваивание `VAR = "..."`, `if`/`else`/`endif` или shell-команда `!`). Поддерживаются модификатор `warn` (`theme=red`), подстановки `$VAR` / `${VAR}` и тильда `~/` в путях: Нажатие `Cancel` или `Esc` на любом шаге прерывает выполнение сценария:
 ```ini
 confirm "Проверка формы" "Файл сценария работает!\nЗапустить сборку?" bg=#1e1e2e
 input "Параметр" "Введите имя архива:" "backup_test" -> NAME
@@ -126,4 +144,25 @@ else
         ! rm -rf "\${FILE}"
     endif
 endif
+```
+
+---
+
+## 5. Управляющий Unix-сокет `XC_SOCK` (внешнее управление запущенным `xc`)
+
+При старте каждый экземпляр `xCommander` открывает Unix-сокет `/tmp/xc_<pid>.sock` (и обновляет симлинк `/tmp/xc_latest.sock`), экспортируя путь в переменную окружения **`XC_SOCK`**. Любой внешний скрипт на Python/C/Bash может отправлять туда команды `:dialog` (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`) или команды панелей (`cd <путь>`, `reload`, `view <файл>`, `edit <файл>`) и получать ответ (`OK`, `OK:<результат>` или `CANCEL`) без запуска нового процесса `xc`:
+
+```python
+import os, socket
+
+if os.fork() > 0:
+    os._exit(0)  # если скрипт запущен из самого xc — сразу возвращаем управление
+
+def xc_cmd(cmd):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect(os.environ.get("XC_SOCK", "/tmp/xc_latest.sock"))
+        s.sendall((cmd + "\n").encode())
+        return s.recv(4096).decode().strip()
+
+print(xc_cmd('image "Live Raster" /dev/shm/frame_1920x1080.rgba "Сохранить|Закрыть"'))
 ```

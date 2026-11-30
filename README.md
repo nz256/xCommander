@@ -11,10 +11,10 @@ A fast, lightweight dual-pane terminal file manager for Linux inspired by FAR Ma
 - **Dynamic Panels & Built-in `sudo` Privilege Elevation**: Unlimited directory size via dynamic `malloc`/`realloc` panels, plus an automatic red password prompt (`Operation requires privileges elevation`) with session caching on `EACCES`/`EPERM` when saving in the editor (`F4` -> `F2`), copying/moving (`F5`/`F6`), creating folders (`F7`), deleting (`F8`/`Shift+F8`), making links (`Alt+F6`), or changing attributes (`Ctrl+A`).
 - **FAR-Style Info Panel (`Ctrl+I`)**: Displays target path, type/symlink/Git branch, unlimited recursive folder size & item count (with live `Scanning the folder` progress popup and `Esc` interrupt), permissions, owner, timestamps, and filesystem mount/free space stats.
 - **Dual-Pane Navigation & Real-Time Updates**: Instant directory browsing with `inotify` auto-refresh, custom sorting (`Ctrl+F3`..`Ctrl+F6` with left-aligned header indicator), drive/bookmark menus (`Alt+F1` / `Alt+F2`) with USB safe-unmount, and toggleable 32-color auto file colorization by extension (`Alt+F12`).
-- **File Search by Mask & Content (`Alt+F7`)**: Fast recursive search supporting multi-masks (`*.c;*.h`), case-sensitive/insensitive text search with line numbers, and instant actions (`Enter` Go to, `F3` View, `F4` Edit at matched line, `Ctrl+J` Insert path).
+- **File Search by Mask & Content (`Alt+F7`)**: Fast recursive search supporting multi-masks (`*.c;*.h`), case-sensitive/insensitive text search with line numbers, shared search query sync into `F3`/`F4` (`F7`/`Shift+F7`), and instant actions (`Enter` Go to, `F3` View, `F4` Edit at matched line, `Ctrl+J` Insert path).
 - **FAR-Style Temporary Panel (`TmpPanel`)**: Virtual collector panel (`Alt+F1` / `Alt+F2` -> `0`, or `[ Panel ]` from `Alt+F7` search results) holding references to scattered files/folders across directories; add via `F5`, remove via `F8`, jump to real location via `Ctrl+PgUp`.
 - **Virtual Archive VFS**: Enter archives seamlessly (`Enter` or `Ctrl+PgDn` on `.zip`, `.jar`, `.apk`, `.whl`, `.epub`, `.docx`, `.tar`, `.tgz`, `.tar.gz`, `.tar.xz`, `.tar.bz2`, `.tar.zst`, `.7z`, `.rar`), view (`F3`), edit with auto-update (`F4`), extract (`F5`), delete inside archives (`F8`), and pack files (`Shift+F1` / `Alt+F5`).
-- **Built-in Viewer & IDE-like TUI Editor**: Text/Hex file viewer (`F3`) and full-featured TUI editor (`F4` / `Shift+F4`) with syntax highlighting, `Save As` (`Shift+F2`), cursor position memory per file, line/block duplication (`Ctrl+Shift+D`), moving lines up/down (`Ctrl+Shift+Up/Down`), line/block commenting (`Ctrl+/`), smart auto-indent (`Enter`) & block indent (`Tab` / `Shift+Tab`), full-line copy/cut without selection (`Ctrl+C` / `Ctrl+X`), and FAR-style persistent keyboard macros (`Ctrl+.` to record/stop & assign any hotkey, `Ctrl+M` to view/run/delete).
+- **Built-in Viewer (with Kitty Graphics) & IDE-like TUI Editor**: Text/Hex file viewer (`F3`, plus native **Kitty** rendering for `PNG`, `JPG`/`WebP`, and raw `RGB`/`RGBA`/`.ppm`/`.pam` rasters with `+`/`-`/`0` zoom, panning, and `F4` Hex toggle) and full-featured TUI editor (`F4` / `Shift+F4`) with syntax highlighting, `Save As` (`Shift+F2`), cursor position memory per file, line/block duplication (`Ctrl+Shift+D`), moving lines up/down (`Ctrl+Shift+Up/Down`), line/block commenting (`Ctrl+/`), smart auto-indent (`Enter`) & block indent (`Tab` / `Shift+Tab`), full-line copy/cut without selection (`Ctrl+C` / `Ctrl+X`), and FAR-style persistent keyboard macros (`Ctrl+.` to record/stop & assign any hotkey, `Ctrl+M` to view/run/delete).
 - **4 Persistent History Journals & Dynamic 12-Key F-Bar**:
   - `Alt+F8` / `Ctrl+H`: Command History (512 items with timestamp & directory; live filter, Run / Insert / Jump / Delete)
   - `Alt+F9`: File History (512 viewed/edited files with saved cursor position; Edit / View / Jump / Delete)
@@ -23,7 +23,7 @@ A fast, lightweight dual-pane terminal file manager for Linux inspired by FAR Ma
   - Hold `Alt` / `Ctrl` / `Shift` to dynamically switch the 12-button bottom F-bar.
 - **Inline History Autosuggest & Command-to-Editor Output**: Typing in the command line opens a live prefix-matching history popup from the 1st character (`Up`/`Down` navigate, `Right`/click fill, `Esc` dismiss); press `Shift+Enter` to run a command and open its output directly in the built-in `F4` editor.
 - **Progress Dialogs with Speed, ETA & Cancel Confirmation**: Live two-bar progress window (`F5` Copy, `F6` Move, `F8` Trash, `Shift+F8` Permanent Delete) showing `MB/s`, `ETA`, and interactive `Esc` abort confirmation.
-- **Smart Clipboard & Native Terminal Scrollback**: URI-list file copy/paste (`Ctrl+C` / `Ctrl+X` / `Ctrl+V`), multiline script paste dialog, quick prefix search (`Alt+<char>` with auto EN/RU layout), live-filtered Help (`F1`), and full shell toggle (`Ctrl+O`) with automatic mouse release for native wheel scrolling and text selection.
+- **Smart Clipboard & Native Terminal Scrollback**: URI-list file, clipboard image/screenshot (`image/png`), and text copy/paste (`Ctrl+C` / `Ctrl+X` / `Ctrl+V`), multiline script paste dialog, quick prefix search (`Alt+<char>` with auto EN/RU layout), live-filtered Help (`F1`), and full shell toggle (`Ctrl+O`) with automatic mouse release for native wheel scrolling and text selection.
 
 ## Build & Run
 
@@ -37,13 +37,15 @@ make
 - `xc` — launch dual-pane file manager in current directory
 - `xc -e [LINE[:COL]] [FILE]` / `--edit` — open file (or `-` for `stdin`) directly in built-in TUI editor (full guide: [docs/EDITOR.md](docs/EDITOR.md))
 - `xc -v [LINE] [FILE]` / `--view` — open file (or `-` for `stdin`) directly in built-in viewer
-- `xc -D` / `--dialog [--bg COLOR] <subcommand> ...` — show TUI dialogs (transparent `/dev/tty` overlay by default, or colored background via `--bg` name / `0..255` / `#RRGGBB`):
+- `xc -D` / `--dialog [--bg COLOR] [--warn|-w] <subcommand> ...` — show TUI dialogs (transparent `/dev/tty` overlay by default, or colored background via `--bg` name / `0..255` / `#RRGGBB`):
   - `msg [TITLE] TEXT|FILE|-` — scrollable message box
   - `confirm [TITLE] TEXT|FILE|-` — `[ Yes ]` / `[ No ]` confirmation (exits `0` on Yes, `1` on No/Esc)
   - `input [TITLE] PROMPT [DEFAULT]` — UTF-8 input field with selection & clipboard (prints result to `stdout`, exits `0`/`1`)
   - `menu TITLE ITEM1 ITEM2...` or `menu TITLE -` — interactive selection menu from args or `stdin` (prints choice to `stdout`)
+  - `buttons TITLE TEXT BTN1 BTN2...` — compact horizontal action button row (arrows, `1..9` hotkeys, and mouse click)
+  - `image TITLE PATH [rgb|rgba WxH] [BTNS...]` — render images and `RGB`/`RGBA` rasters in Kitty with zoom, pan, and action buttons
   - `form FILE|-` — run dialog from key-value spec (`type=msg|confirm|input|menu`, `title=`, `bg=`, `text=`, `default=`, `items=a|b|c`)
-  - Built-in `:dialog` / `:D` inside `xc` (command line, `Ctrl+O`, `F2` User Menu, `Ctrl+G`), including `$(:dialog ...)` inline substitution and `&&` chains without spawning a child process
+  - Built-in `:dialog` / `:D` inside `xc` (command line, `Ctrl+O`, `F2` User Menu, `Ctrl+G`), including `$(:dialog ...)` inline substitution, `&&` chains, and external control Unix socket **`XC_SOCK`** (`/tmp/xc_<pid>.sock`) without spawning a child process
   - Full guide and examples: [docs/DIALOGS.md](docs/DIALOGS.md)
 - `xc -V` / `--version` — print version and build number
 - `xc -h` / `--help` — show command-line help
@@ -74,7 +76,7 @@ make
 | `Ctrl+.` / `Ctrl+M` | Record/stop keyboard macro (assign hotkey) / Open Macro Manager in editor |
 | `Ctrl+O` (in editor) | Toggle terminal output screen to view previous command output (like FAR) |
 | `Alt+F8` (in editor) | Go to line (or `line:col`) dialog |
-| `F5` / `F6` | Copy (or extract from archive) / Move or rename (supports relative paths) |
+| `F5` / `F6` | Copy (or extract from archive) / Move or rename (supports wildcard masks `test.*`, `*.bak` & relative paths) |
 | `Alt+F6` | Make Symbolic (`ln -s`) or Hard (`ln`) link (supports `sudo` elevation) |
 | `Shift+F5` / `Shift+F6` | Copy / Rename single file in-place (prefills filename only; group unchanged) |
 | `Shift+F1` / `Alt+F5` | Pack selected items to archive (`.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst`, `.7z`) |

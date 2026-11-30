@@ -10,6 +10,7 @@
 * **Transparent ANSI Overlay via `/dev/tty`**: without `--bg`, dialogs render directly over the current terminal output without clearing the screen, restoring cursor position and screen content upon exit.
 * **Clean `stdout` for Command Substitution (`$(...)`)**: all overlay UI rendering is written directly to `/dev/tty`, while `stdout` receives **only the resulting string** (typed text or chosen menu item). This allows clean capture like `VAR=$(xc -D input ...)` in shell scripts.
 * **Native In-Process Execution inside `xc`**: `:dialog` / `:D` draws directly over the dual panels in the current process without spawning a child `xc` instance.
+* **Red Warning Theme (`--warn` / `-w` / `warn`)**: highlights the dialog window in red (matching the `sudo` elevation prompt) for critical actions.
 * **Custom Background (`--bg <color>`)**: supports color names (`darkblue`, `black`, `cyan`, etc.), `0..255` palette indices, and 24-bit HEX colors (`#RRGGBB`).
 
 ---
@@ -17,7 +18,7 @@
 ## 2. External CLI Mode: `xc -D` / `xc --dialog`
 
 ```bash
-xc -D [--bg <color>] <subcommand> [arguments...]
+xc -D [--bg <color>] [--warn|-w] <subcommand> [arguments...]
 ```
 
 ### 2.1. `msg` — Scrollable Message Box (Default)
@@ -48,7 +49,22 @@ ENV=$(xc -D menu "Environment" "dev" "staging" "prod") && echo "Selected: $ENV"
 BRANCH=$(git branch --format='%(refname:short)' | xc -D menu "Branch" -) && git checkout "$BRANCH"
 ```
 
-### 2.5. `form` — Run Dialog from a Spec File (or `stdin`)
+### 2.5. `buttons` — Horizontal Action Button Row
+Displays a row of clickable action buttons (renders as a compact 3-line box when prompt text is empty `""`). Controls: `Left`/`Right`, `Tab`, `1..9` number hotkeys, mouse click, `Enter`/`Space`, or `Esc` (cancel, exit code `1`).
+```bash
+ACT=\$(xc -D buttons "Power" "" "light" "xgimi" "server" "all off")
+xc -D --warn buttons "Warning" "Choose action:" "Reset" "Exit"
+```
+
+### 2.6. `image` — Image & Raw `RGB`/`RGBA` Raster Viewer (Kitty Graphics)
+Renders `PNG` (zero-copy direct file transfer), `JPG`/`WebP`/`GIF`/`BMP` (via `magick`/`ffmpeg`), and raw `RGB`/`RGBA` (via `WxH` in filename or explicit `rgb 1920x1080` / `rgba 1920x1080` tokens) plus `.ppm`/`.pam`. Controls: `+`/`-`/`0` (zoom), `Shift+Arrows` / `WASD` (pan), `Left`/`Right`/`Tab` or `1..9` (buttons), `Esc` (close).
+```bash
+ACT=\$(xc -D image "Elevation Map" /tmp/dem.png "Save" "Close")
+xc -D image "Slice" /dev/shm/frame.raw rgba 1920x1080 "OK"
+:dialog image "Screenshot" docs/screenshot.png "Save|Close"
+```
+
+### 2.7. `form` — Run Dialog from a Spec File (or `stdin`)
 The spec file can have any filename or extension (e.g., `deploy.dialog`):
 ```ini
 type=confirm           # msg | confirm | input | menu
@@ -71,7 +87,9 @@ Invoke dialogs from the command line, `Ctrl+O` terminal screen, User Menu (**`F2
 :dialog confirm "Question" "Continue execution?"
 :dialog input "Title" "Prompt" "Default"
 :dialog menu "Choose" "Item 1" "Item 2" "Item 3"
-:dialog form /path/to/file.dialog
+:dialog buttons "Power" "" "light" "xgimi" "server" "all off"
+:dialog --warn confirm "Danger" "Continue?"
+:dialog ~/.config/xcommander/power.dialog
 ```
 
 ### Inline `$(:dialog ...)` Substitution, `&&` Chains & `$XC_DIALOG_OUT`
@@ -92,7 +110,7 @@ t:	Test Chain | VAL=\((:dialog input "Input" "Name:" "test") && :dialog "Result"
 Any `.dialog` file can be run directly via **`Enter`** in `xCommander` panels (configured in `~/.config/xcommander/assoc`), via **`:dialog file.dialog`**, or from the terminal via **`xc -D file.dialog`**.
 
 ### 4.1. Compact One-Line Scripting Syntax
-Each line is a step (`msg`, `confirm`, `input`, `menu`, `if`/`else`/`endif`, or `!` shell command). Pressing `Cancel` or `Esc` at any prompt aborts the remaining steps:
+Each line is a step (`msg`, `confirm`, `input`, `menu`, `buttons`, variable assignment `VAR = "..."`, `if`/`else`/`endif`, or `!` shell command). Supports `warn` (`theme=red`), `$VAR` / `${VAR}` expansion, and `~/` home paths: Pressing `Cancel` or `Esc` at any prompt aborts the remaining steps:
 ```ini
 confirm "Build Check" "Script works!\nStart build?" bg=#1e1e2e
 input "Release" "Archive name:" "backup_test" -> NAME
@@ -126,4 +144,25 @@ else
         ! rm -rf "\${FILE}"
     endif
 endif
+```
+
+---
+
+## 5. Control Unix Socket `XC_SOCK` (External IPC for Running `xc`)
+
+At startup, each `xCommander` instance opens `/tmp/xc_<pid>.sock` (and updates `/tmp/xc_latest.sock`), exporting its path to **`XC_SOCK`**. Any external Python/C/Bash script can send `:dialog` commands (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`) or panel commands (`cd <path>`, `reload`, `view <file>`, `edit <file>`) and receive responses (`OK`, `OK:<result>`, or `CANCEL`) without spawning a new `xc` process:
+
+```python
+import os, socket
+
+if os.fork() > 0:
+    os._exit(0)  # immediately return control if launched from inside xc
+
+def xc_cmd(cmd):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect(os.environ.get("XC_SOCK", "/tmp/xc_latest.sock"))
+        s.sendall((cmd + "\n").encode())
+        return s.recv(4096).decode().strip()
+
+print(xc_cmd('image "Live Raster" /dev/shm/frame_1920x1080.rgba "Save|Close"'))
 ```

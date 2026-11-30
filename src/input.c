@@ -319,6 +319,7 @@ static KeyAction parse_csi(const char *seq) {
 }
 
 extern int g_inotify_fd;
+int g_ctrl_sock_fd = -1;
 
 static int poll_stdin_or_inotify(void) {
 	while (1) {
@@ -331,12 +332,17 @@ static int poll_stdin_or_inotify(void) {
 			FD_SET(g_inotify_fd, &fds);
 			if (g_inotify_fd > maxfd) maxfd = g_inotify_fd;
 		}
+		if (g_ctrl_sock_fd >= 0) {
+			FD_SET(g_ctrl_sock_fd, &fds);
+			if (g_ctrl_sock_fd > maxfd) maxfd = g_ctrl_sock_fd;
+		}
 		int r = select(maxfd + 1, &fds, NULL, NULL, NULL);
 		if (r < 0) {
 			if (errno == EINTR) return 0;
 			return 1;
 		}
 		if (FD_ISSET(STDIN_FILENO, &fds)) return 1;
+		if (g_ctrl_sock_fd >= 0 && FD_ISSET(g_ctrl_sock_fd, &fds)) return 3;
 		if (g_inotify_fd >= 0 && FD_ISSET(g_inotify_fd, &fds)) {
 			char buf[4096];
 			while (read(g_inotify_fd, buf, sizeof(buf)) > 0) {}
@@ -395,6 +401,10 @@ InputEvent input_read(void) {
 	}
 	if (pr == 2) {
 		ev.action = ACT_DIR_CHANGED;
+		return ev;
+	}
+	if (pr == 3) {
+		ev.action = ACT_CTRL_MSG;
 		return ev;
 	}
 	unsigned char b = 0;

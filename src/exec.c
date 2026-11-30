@@ -299,6 +299,66 @@ static void resolve_dest_path(const Panel *src_panel, char *dest, size_t dest_sz
 	}
 }
 
+static void expand_mask_part(const char *src, const char *pat, char *out, size_t cap) {
+	size_t si = 0, sl = strlen(src), oi = 0;
+	for (size_t pi = 0; pat[pi] && oi + 1 < cap; pi++) {
+		if (pat[pi] == '*') {
+			while (si < sl && oi + 1 < cap) out[oi++] = src[si++];
+		} else if (pat[pi] == '?') {
+			if (si < sl) out[oi++] = src[si++];
+		} else {
+			out[oi++] = pat[pi];
+			if (si < sl) si++;
+		}
+	}
+	out[oi] = '\0';
+}
+
+static void apply_rename_mask(const char *src_name, const char *mask, char *out_name, size_t out_sz) {
+	if (!strchr(mask, '*') && !strchr(mask, '?')) { snprintf(out_name, out_sz, "%s", mask); return; }
+	char s_stem[MAX_FILENAME], s_ext[MAX_FILENAME] = "";
+	snprintf(s_stem, sizeof(s_stem), "%s", src_name);
+	char *sdot = strrchr(s_stem, '.');
+	if (sdot && sdot != s_stem) { snprintf(s_ext, sizeof(s_ext), "%s", sdot + 1); *sdot = '\0'; }
+
+	char m_stem[MAX_FILENAME], m_ext[MAX_FILENAME] = "";
+	snprintf(m_stem, sizeof(m_stem), "%s", mask);
+	char *mdot = strrchr(m_stem, '.');
+	int has_dot = 0;
+	if (mdot && mdot != m_stem) { has_dot = 1; snprintf(m_ext, sizeof(m_ext), "%s", mdot + 1); *mdot = '\0'; }
+
+	char r_stem[MAX_FILENAME], r_ext[MAX_FILENAME] = "";
+	expand_mask_part(s_stem, m_stem, r_stem, sizeof(r_stem));
+	if (has_dot) expand_mask_part(s_ext, m_ext, r_ext, sizeof(r_ext));
+	if (has_dot && r_ext[0] != '\0') snprintf(out_name, out_sz, "%s.%s", r_stem, r_ext);
+	else snprintf(out_name, out_sz, "%s", r_stem);
+}
+
+static void resolve_single_dst(const Panel *src_panel, const char *dest_input, const char *item_name, char *dst_full, size_t dst_sz) {
+	snprintf(dst_full, dst_sz, "%s", dest_input);
+	resolve_dest_path(src_panel, dst_full, dst_sz);
+	char *sl = strrchr(dst_full, '/');
+	char *base = sl ? (sl + 1) : dst_full;
+	if (base[0] != '\0' && (strchr(base, '*') || strchr(base, '?'))) {
+		char mapped[MAX_FILENAME];
+		apply_rename_mask(item_name, base, mapped, sizeof(mapped));
+		if (sl) { *sl = '\0'; char tmp[MAX_PATH * 5]; build_full_path(tmp, sizeof(tmp), dst_full[0] ? dst_full : "/", mapped); snprintf(dst_full, dst_sz, "%s", tmp); }
+		else snprintf(dst_full, dst_sz, "%s", mapped);
+	}
+}
+
+static void split_group_mask(const Panel *src_panel, char *dest_dir, size_t dir_sz, char *mask_out, size_t mask_sz) {
+	mask_out[0] = '\0';
+	char *sl = strrchr(dest_dir, '/');
+	char *tail = sl ? (sl + 1) : dest_dir;
+	if (tail[0] != '\0' && (strchr(tail, '*') || strchr(tail, '?'))) {
+		snprintf(mask_out, mask_sz, "%s", tail);
+		if (sl) { if (sl == dest_dir) dest_dir[1] = '\0'; else *sl = '\0'; }
+		else snprintf(dest_dir, dir_sz, "%s", src_panel ? src_panel->current_path : ".");
+	}
+	resolve_dest_path(src_panel, dest_dir, dir_sz);
+}
+
 static int copy_items_ex(const Panel *src_panel, const Panel *dst_panel, int inplace) {
 	if (!src_panel || !dst_panel || src_panel->count == 0) return 0;
 
@@ -330,11 +390,7 @@ static int copy_items_ex(const Panel *src_panel, const Panel *dst_panel, int inp
 		char dst_full[MAX_PATH * 5];
 		panel_entry_full_path(src_panel, sel_idx, src_full, sizeof(src_full));
 
-		if (dest_input[0] == '/') {
-			snprintf(dst_full, sizeof(dst_full), "%s", dest_input);
-		} else {
-			build_full_path(dst_full, sizeof(dst_full), src_panel->current_path, dest_input);
-		}
+		resolve_single_dst(src_panel, dest_input, item->name, dst_full, sizeof(dst_full));
 
 		struct stat st;
 		if (stat(dst_full, &st) == 0 && S_ISDIR(st.st_mode)) {
@@ -373,7 +429,8 @@ static int copy_items_ex(const Panel *src_panel, const Panel *dst_panel, int inp
 
 	if (!ui_input_path("Copy Group (F5)", prompt, dest_dir, sizeof(dest_dir))) return 0;
 	if (strlen(dest_dir) == 0) return 0;
-	resolve_dest_path(src_panel, dest_dir, sizeof(dest_dir));
+	char grp_mask[MAX_FILENAME] = "";
+	split_group_mask(src_panel, dest_dir, sizeof(dest_dir), grp_mask, sizeof(grp_mask));
 
 	g_overwrite_all = 0;
 	UiProgress prog; progress_open(&prog, "Copying Group (F5)", 1);
@@ -390,7 +447,8 @@ static int copy_items_ex(const Panel *src_panel, const Panel *dst_panel, int inp
 		char src_full[MAX_PATH * 2];
 		char dst_full[MAX_PATH * 3];
 		panel_entry_full_path(src_panel, i, src_full, sizeof(src_full));
-		build_full_path(dst_full, sizeof(dst_full), dest_dir, src_panel->files[i].name);
+		char out_nm[MAX_FILENAME]; apply_rename_mask(src_panel->files[i].name, grp_mask[0] ? grp_mask : src_panel->files[i].name, out_nm, sizeof(out_nm));
+		build_full_path(dst_full, sizeof(dst_full), dest_dir, out_nm);
 
 		if (strcmp(src_full, dst_full) == 0) continue;
 
@@ -440,11 +498,7 @@ static int move_items_ex(const Panel *src_panel, const Panel *dst_panel, int inp
 		char dst_full[MAX_PATH * 5];
 		build_full_path(src_full, sizeof(src_full), src_panel->current_path, item->name);
 
-		if (dest_input[0] == '/') {
-			snprintf(dst_full, sizeof(dst_full), "%s", dest_input);
-		} else {
-			build_full_path(dst_full, sizeof(dst_full), src_panel->current_path, dest_input);
-		}
+		resolve_single_dst(src_panel, dest_input, item->name, dst_full, sizeof(dst_full));
 
 		struct stat st;
 		if (stat(dst_full, &st) == 0 && S_ISDIR(st.st_mode)) {
@@ -482,7 +536,8 @@ static int move_items_ex(const Panel *src_panel, const Panel *dst_panel, int inp
 
 	if (!ui_input_path("Move Group (F6)", prompt, dest_dir, sizeof(dest_dir))) return 0;
 	if (strlen(dest_dir) == 0) return 0;
-	resolve_dest_path(src_panel, dest_dir, sizeof(dest_dir));
+	char grp_mask2[MAX_FILENAME] = "";
+	split_group_mask(src_panel, dest_dir, sizeof(dest_dir), grp_mask2, sizeof(grp_mask2));
 
 	UiProgress prog; progress_open(&prog, "Moving Group (F6)", 1);
 	for (int i = 0; i < src_panel->count && !prog.cancelled; i++) {
@@ -498,7 +553,8 @@ static int move_items_ex(const Panel *src_panel, const Panel *dst_panel, int inp
 		char src_full[MAX_PATH * 2];
 		char dst_full[MAX_PATH * 3];
 		build_full_path(src_full, sizeof(src_full), src_panel->current_path, src_panel->files[i].name);
-		build_full_path(dst_full, sizeof(dst_full), dest_dir, src_panel->files[i].name);
+		char out_nm[MAX_FILENAME]; apply_rename_mask(src_panel->files[i].name, grp_mask2[0] ? grp_mask2 : src_panel->files[i].name, out_nm, sizeof(out_nm));
+		build_full_path(dst_full, sizeof(dst_full), dest_dir, out_nm);
 
 		int mr = move_single_path(src_full, dst_full);
 		if (mr == -2) break;
@@ -938,9 +994,28 @@ void clipboard_copy(const char *text) {
 	clipboard_write_sys(text);
 }
 
+static int clipboard_detect_image_mime(char *mime_out, size_t mime_sz) {
+	char types[2048] = {0};
+	FILE *p = popen("( [ -n \"$WAYLAND_DISPLAY\" ] && wl-paste --list-types ) 2>/dev/null || xclip -selection clipboard -t TARGETS -o 2>/dev/null", "r");
+	if (!p) return 0;
+	size_t n = fread(types, 1, sizeof(types) - 1, p);
+	pclose(p);
+	types[n] = '\0';
+	if (strstr(types, "text/uri-list")) return 0;
+	const char *cand[] = { "image/png", "image/jpeg", "image/webp", "image/bmp" };
+	for (int i = 0; i < 4; i++) {
+		if (strstr(types, cand[i])) {
+			if (mime_out) snprintf(mime_out, mime_sz, "%s", cand[i]);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 size_t clipboard_paste_raw(char *out, size_t out_size) {
 	if (!out || out_size == 0) return 0;
 	out[0] = '\0';
+	if (clipboard_detect_image_mime(NULL, 0)) return 0;
 	const char *cmd = "( [ -n \"$WAYLAND_DISPLAY\" ] && wl-paste -n ) 2>/dev/null || xclip -o -selection clipboard 2>/dev/null || xsel --clipboard --output 2>/dev/null";
 	FILE *p = popen(cmd, "r");
 	if (!p) return 0;
@@ -1062,6 +1137,35 @@ int clipboard_paste_files(Panel *dst_panel) {
 		clip_last_sys[0] = '\0';
 	}
 	return ok_count > 0 ? 1 : 0;
+}
+
+static void shell_quote_append(const char *s, char *out, size_t cap, size_t *pos);
+int clipboard_paste_image(Panel *dst_panel) {
+	if (!dst_panel || dst_panel->archive_file[0] != '\0' || dst_panel->is_temp) return 0;
+	char mime[64] = {0};
+	if (!clipboard_detect_image_mime(mime, sizeof(mime))) return 0;
+	const char *ext = "png";
+	if (strcmp(mime, "image/jpeg") == 0) ext = "jpg";
+	else if (strcmp(mime, "image/webp") == 0) ext = "webp";
+	else if (strcmp(mime, "image/bmp") == 0) ext = "bmp";
+
+	time_t now = time(NULL);
+	struct tm *tm = localtime(&now);
+	char fname[MAX_FILENAME];
+	snprintf(fname, sizeof(fname), "Screenshot_%04d%02d%02d_%02d%02d%02d.%s",
+		tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, ext);
+	if (!ui_input_newfile("Paste Image (Ctrl+V)", "Save clipboard image as:", fname, sizeof(fname)) || fname[0] == '\0') return -1;
+
+	char dst[MAX_PATH * 2], qdst[MAX_PATH * 3], cmd[MAX_PATH * 4];
+	if (fname[0] == '/') snprintf(dst, sizeof(dst), "%s", fname);
+	else build_full_path(dst, sizeof(dst), dst_panel->current_path, fname);
+	size_t pos = 0; qdst[0] = '\0';
+	shell_quote_append(dst, qdst, sizeof(qdst), &pos);
+	snprintf(cmd, sizeof(cmd), "( ( [ -n \"$WAYLAND_DISPLAY\" ] && wl-paste --type %s ) 2>/dev/null || xclip -selection clipboard -t %s -o 2>/dev/null ) > %s", mime, mime, qdst);
+	if (system(cmd) != 0) { unlink(dst); ui_message("Error", "Failed to save clipboard image"); return -1; }
+	const char *base = strrchr(dst, '/');
+	snprintf(dst_panel->parent_name, MAX_FILENAME, "%s", base ? base + 1 : dst);
+	return 1;
 }
 
 int move_items(const Panel *src_panel, const Panel *dst_panel) { return move_items_ex(src_panel, dst_panel, 0); }

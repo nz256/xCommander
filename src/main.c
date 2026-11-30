@@ -9,6 +9,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <locale.h>
 #include <wchar.h>
 #include <wctype.h>
@@ -747,6 +749,8 @@ typedef struct {
 	int dialog_form;
 	int dialog_input;
 	int dialog_menu;
+	int dialog_buttons;
+	int dialog_image;
 	const char *dialog_menu_items[128];
 	int dialog_menu_count;
 	const char *dialog_bg;
@@ -806,19 +810,22 @@ static int parse_startup_args(int argc, char **argv, StartupOpts *opts) {
 		if (strcmp(argv[i], "-D") == 0 || strcmp(argv[i], "--dialog") == 0) {
 			opts->dialog_mode = 1;
 			while (i + 1 < argc) {
+				if (strcmp(argv[i + 1], "--warn") == 0 || strcmp(argv[i + 1], "-w") == 0) { g_dialog_warn = 1; i++; continue; }
 				if (strcmp(argv[i + 1], "--bg") == 0 && i + 2 < argc) { opts->dialog_bg = argv[i + 2]; i += 2; continue; }
 				if (strncmp(argv[i + 1], "--bg=", 5) == 0) { opts->dialog_bg = argv[i + 1] + 5; i++; continue; }
 				if (argv[i + 1][0] == '-' && argv[i + 1][1] != '\0') break;
-				if (!opts->dialog_arg1 && !opts->dialog_confirm && !opts->dialog_form && !opts->dialog_input && !opts->dialog_menu && (strcmp(argv[i + 1], "confirm") == 0 || strcmp(argv[i + 1], "msg") == 0 || strcmp(argv[i + 1], "form") == 0 || strcmp(argv[i + 1], "input") == 0 || strcmp(argv[i + 1], "menu") == 0)) {
+				if (!opts->dialog_arg1 && !opts->dialog_confirm && !opts->dialog_form && !opts->dialog_input && !opts->dialog_menu && !opts->dialog_buttons && !opts->dialog_image && (strcmp(argv[i + 1], "image") == 0 || strcmp(argv[i + 1], "buttons") == 0 || strcmp(argv[i + 1], "confirm") == 0 || strcmp(argv[i + 1], "msg") == 0 || strcmp(argv[i + 1], "form") == 0 || strcmp(argv[i + 1], "input") == 0 || strcmp(argv[i + 1], "menu") == 0)) {
 					opts->dialog_confirm = (strcmp(argv[i + 1], "confirm") == 0) ? 1 : 0;
 					opts->dialog_form = (strcmp(argv[i + 1], "form") == 0) ? 1 : 0;
 					opts->dialog_input = (strcmp(argv[i + 1], "input") == 0) ? 1 : 0;
 					opts->dialog_menu = (strcmp(argv[i + 1], "menu") == 0) ? 1 : 0;
+					opts->dialog_buttons = (strcmp(argv[i + 1], "buttons") == 0) ? 1 : 0;
+					opts->dialog_image = (strcmp(argv[i + 1], "image") == 0) ? 1 : 0;
 					i++;
 					continue;
 				}
 				if (!opts->dialog_arg1) opts->dialog_arg1 = argv[++i];
-				else if (opts->dialog_menu && opts->dialog_menu_count < 128) opts->dialog_menu_items[opts->dialog_menu_count++] = argv[++i];
+				else if ((opts->dialog_menu || opts->dialog_buttons || opts->dialog_image) && opts->dialog_menu_count < 128) opts->dialog_menu_items[opts->dialog_menu_count++] = argv[++i];
 				else if (!opts->dialog_arg2) opts->dialog_arg2 = argv[++i];
 				else if (!opts->dialog_arg3 && opts->dialog_input) opts->dialog_arg3 = argv[++i];
 				else break;
@@ -883,6 +890,68 @@ static int parse_startup_args(int argc, char **argv, StartupOpts *opts) {
 		else if (!opts->right_dir) opts->right_dir = argv[i];
 	}
 	return 0;
+}
+
+extern int g_ctrl_sock_fd;
+static char g_ctrl_sock_path[128] = "";
+
+static void ctrl_sock_cleanup(void) {
+	if (g_ctrl_sock_fd >= 0) { close(g_ctrl_sock_fd); g_ctrl_sock_fd = -1; }
+	if (g_ctrl_sock_path[0]) { unlink(g_ctrl_sock_path); g_ctrl_sock_path[0] = '\0'; }
+}
+
+static void ctrl_sock_init(void) {
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return;
+	struct sockaddr_un addr; memset(&addr, 0, sizeof(addr));
+	addr.sun_family = AF_UNIX;
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "/tmp/xc_%d.sock", (int)getpid());
+	unlink(addr.sun_path);
+	if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 8) != 0) { close(fd); return; }
+	g_ctrl_sock_fd = fd;
+	snprintf(g_ctrl_sock_path, sizeof(g_ctrl_sock_path), "%s", addr.sun_path);
+	unlink("/tmp/xc_latest.sock");
+	if (symlink(g_ctrl_sock_path, "/tmp/xc_latest.sock") != 0) {}
+	setenv("XC_SOCK", g_ctrl_sock_path, 1);
+	atexit(ctrl_sock_cleanup);
+}
+
+static void ctrl_sock_handle(void) {
+	if (g_ctrl_sock_fd < 0) return;
+	int cfd = accept(g_ctrl_sock_fd, NULL, NULL);
+	if (cfd < 0) return;
+	char buf[4096] = {0};
+	ssize_t n = read(cfd, buf, sizeof(buf) - 1);
+	if (n > 0) {
+		buf[n] = '\0';
+		while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = '\0';
+		char *cmd = buf;
+		while (*cmd == ' ' || *cmd == '\t') cmd++;
+		char resp[2048] = "OK\n";
+		if (strncmp(cmd, "cd ", 3) == 0 && active_panel) {
+			change_directory(active_panel, cmd + 3);
+		} else if (strcmp(cmd, "reload") == 0) {
+			reload_panels_keep_cursor();
+		} else if (strncmp(cmd, "view ", 5) == 0) {
+			ui_view_file(cmd + 5);
+		} else if (strncmp(cmd, "edit ", 5) == 0) {
+			ui_edit_file(cmd + 5);
+		} else {
+			char dcmd[4200];
+			if (strncmp(cmd, ":dialog", 7) == 0 || strncmp(cmd, ":D ", 3) == 0 || strcmp(cmd, ":D") == 0)
+				snprintf(dcmd, sizeof(dcmd), "%s", cmd);
+			else
+				snprintf(dcmd, sizeof(dcmd), ":dialog %s", cmd);
+			unsetenv("XC_DIALOG_OUT");
+			int rc = ui_try_builtin_dialog_cmd(dcmd);
+			const char *out = getenv("XC_DIALOG_OUT");
+			if (!rc) snprintf(resp, sizeof(resp), "CANCEL\n");
+			else if (out && *out) snprintf(resp, sizeof(resp), "OK:%s\n", out);
+		}
+		if (!terminal_mode) { draw_screen(); refresh(); }
+		if (write(cfd, resp, strlen(resp)) < 0) {}
+	}
+	close(cfd);
 }
 
 int main(int argc, char **argv) {
@@ -998,7 +1067,24 @@ int main(int argc, char **argv) {
 		int d_ok = 1;
 		int form_has_bg = 0;
 		char in_res[2048] = "";
-		if (opts.dialog_menu) {
+		if (opts.dialog_image) {
+			const char *ititle = (opts.dialog_menu_count >= 1) ? opts.dialog_arg1 : "Image";
+			const char *ip = (opts.dialog_menu_count >= 1) ? opts.dialog_menu_items[0] : opts.dialog_arg1;
+			const char *ib[12]; int ifmt = 0, iw = 0, ih = 0, ibc = 0;
+			for (int k = 1; k < opts.dialog_menu_count; k++) {
+				const char *a = opts.dialog_menu_items[k];
+				if (!strcasecmp(a, "rgb")) ifmt = 24;
+				else if (!strcasecmp(a, "rgba")) ifmt = 32;
+				else if (strpbrk(a, "xX") && a[0] >= '0' && a[0] <= '9') { sscanf(a, "%dx%d", &iw, &ih); }
+				else if (ibc < 12) ib[ibc++] = a;
+			}
+			d_ok = ui_dialog_image(ititle, ip, ifmt, iw, ih, ib, ibc, in_res, sizeof(in_res));
+		} else if (opts.dialog_buttons) {
+			const char *btitle = opts.dialog_arg1 ? opts.dialog_arg1 : "Select";
+			const char *btxt = (opts.dialog_menu_count >= 2) ? opts.dialog_menu_items[0] : "";
+			int bs = (opts.dialog_menu_count >= 2) ? 1 : 0;
+			d_ok = ui_dialog_buttons(btitle, btxt, opts.dialog_menu_items + bs, opts.dialog_menu_count - bs, in_res, sizeof(in_res));
+		} else if (opts.dialog_menu) {
 			const char *mtitle = opts.dialog_arg1 ? opts.dialog_arg1 : "Select";
 			const char *mitems[128]; int mcnt = 0;
 			if (opts.dialog_menu_count == 1 && strcmp(opts.dialog_menu_items[0], "-") == 0 && dyn_txt) {
@@ -1024,8 +1110,8 @@ int main(int argc, char **argv) {
 		free(dyn_txt);
 		if (pipe_tmp[0] != '\0') unlink(pipe_tmp);
 		input_restore_sane(); if ((opts.dialog_bg || form_has_bg) && !isendwin()) endwin(); input_restore_sane();
-		if ((opts.dialog_input || opts.dialog_menu) && d_ok) { printf("%s\n", in_res); fflush(stdout); }
-		return ((opts.dialog_confirm || opts.dialog_form || opts.dialog_input || opts.dialog_menu) && !d_ok) ? 1 : 0;
+		if ((opts.dialog_input || opts.dialog_menu || opts.dialog_buttons || opts.dialog_image) && d_ok) { printf("%s\n", in_res); fflush(stdout); }
+		return ((opts.dialog_confirm || opts.dialog_form || opts.dialog_input || opts.dialog_menu || opts.dialog_buttons || opts.dialog_image) && !d_ok) ? 1 : 0;
 	}
 	if (opts.view_mode) {
 		const char *target_file = (opts.view_file && opts.view_file[0] != '\0') ? opts.view_file : "";
@@ -1089,6 +1175,7 @@ int main(int argc, char **argv) {
 	refresh();
 
 	cmdline_init();
+	ctrl_sock_init();
 	static char last_prompt_dir[MAX_PATH] = "";
 	char tracked_l[MAX_PATH] = "", tracked_r[MAX_PATH] = "";
 	track_panel_dirs(tracked_l, sizeof(tracked_l), tracked_r, sizeof(tracked_r));
@@ -1096,6 +1183,7 @@ int main(int argc, char **argv) {
 		track_panel_dirs(tracked_l, sizeof(tracked_l), tracked_r, sizeof(tracked_r));
 		InputEvent ev = input_read();
 		if (ev.action == ACT_NONE) continue;
+		if (ev.action == ACT_CTRL_MSG) { ctrl_sock_handle(); continue; }
 		if (ev.action == ACT_DIR_CHANGED) {
 			if (!terminal_mode) {
 				reload_panels_keep_cursor();
@@ -1155,7 +1243,11 @@ int main(int argc, char **argv) {
 			continue;
 		}
 		if (ev.action == ACT_CTRL_V || ev.action == ACT_SHIFT_INSERT) {
-			if (!terminal_mode && cmd_len == 0 && clipboard_has_files()) {
+			int img_res = (!terminal_mode && cmd_len == 0 && !clipboard_has_files()) ? clipboard_paste_image(active_panel) : 0;
+			if (img_res != 0) {
+				if (img_res > 0) reload_panels_keep_cursor();
+				draw_screen(); sync_refresh();
+			} else if (!terminal_mode && cmd_len == 0 && clipboard_has_files()) {
 				if (clipboard_paste_files(active_panel) > 0) {
 					for (int i = 0; i < left_panel.count; i++) left_panel.files[i].is_selected = 0;
 					for (int i = 0; i < right_panel.count; i++) right_panel.files[i].is_selected = 0;

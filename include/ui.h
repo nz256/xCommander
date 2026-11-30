@@ -20,6 +20,8 @@ void ui_message(const char *title, const char *msg);
 int ui_dialog_show(int is_confirm, const char *title, const char *text);
 int ui_dialog_run_form(const char *spec_text, int allow_bg);
 int ui_dialog_input(const char *title, const char *prompt, char *out_buf, size_t out_sz);
+int ui_dialog_image(const char *title, const char *img_path, int req_fmt, int req_w, int req_h, const char **btns, int count, char *out_buf, size_t out_sz);
+int ui_dialog_buttons(const char *title, const char *text, const char **btns, int count, char *out_buf, size_t out_sz);
 int ui_dialog_menu(const char *title, const char **items, int count, char *out_buf, size_t out_sz);
 void ui_dialog_box(const char *title, const char *text);
 int ui_input(const char *title, const char *prompt, char *buf, int max_len);
@@ -51,6 +53,7 @@ extern int cmd_suggest_y, cmd_suggest_x, cmd_suggest_w, cmd_suggest_h;
 void cmd_suggest_reset(void);
 
 void ui_init_overlay(void);
+extern int g_dialog_warn;
 int ui_apply_bg_color(const char *spec);
 int ui_dialog_show(int is_confirm, const char *title, const char *text);
 void ui_dialog_box(const char *title, const char *text);

@@ -16,6 +16,7 @@
 #include <wchar.h>
 #include <wctype.h>
 #include "ui.h"
+#include "kitty_gfx.h"
 #include "info_panel.h"
 #include "widgets.h"
 #include "exec.h"
@@ -146,6 +147,7 @@ static void mvwprint_utf8(WINDOW *win, int y, int x, int max_cols, const char *s
 }
 
 static int g_dialog_overlay = 0;
+int g_dialog_warn = 0;
 
 static void ui_init_ex(int overlay) {
 	setlocale(LC_ALL, "");
@@ -836,7 +838,7 @@ int ui_confirm(const char *title, const char *msg) {
 	curs_set(0);
 	WINDOW *win = newwin(box_h, box_w, start_y, start_x);
 	keypad(win, TRUE);
-	wbkgd(win, g_ui_theme.win_bg);
+	wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	const char *blbls[2] = { "[ Yes ]", "[ No ]" };
 	int btn_x = (box_w - 16 < 2) ? 2 : (box_w - 16) / 2;
@@ -891,7 +893,7 @@ void ui_message(const char *title, const char *msg) {
 	wnoutrefresh(stdscr);
 	WINDOW *win = newwin(box_h, box_w, start_y, start_x);
 	idlok(win, FALSE); idcok(win, FALSE);
-	wbkgd(win, g_ui_theme.win_bg);
+	wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 	draw_win_box(win);
 
 	mvwprintw(win, 0, 2, " %s ", title);
@@ -995,7 +997,8 @@ int ui_dialog_show(int is_confirm, const char *title, const char *text) {
 		if (!tty_out) tty_out = stderr;
 		fprintf(tty_out, "\033[s\033[?25l\033[?1000h\033[?1006h");
 		while (1) {
-			fprintf(tty_out, "\033[?2026h\033[30;48;5;252m\033[%d;%dH┌─ %.*s ", start_y + 1, start_x + 1, box_w - 6, title);
+			const char *base_esc = g_dialog_warn ? "\033[1;97;48;5;160m" : "\033[30;48;5;252m";
+			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ %.*s ", base_esc, start_y + 1, start_x + 1, box_w - 6, title);
 			int used = 4 + (tcols > box_w - 6 ? box_w - 6 : tcols);
 			for (int c = used; c < box_w - 1; c++) fputs("─", tty_out);
 			fputs("┐", tty_out);
@@ -1015,26 +1018,25 @@ int ui_dialog_show(int is_confirm, const char *title, const char *text) {
 			int b1_x = is_confirm ? (box_w - 16) / 2 : (box_w - 9) / 2, b2_x = b1_x + 10;
 			for (int c = 1; c < b1_x; c++) fputc(' ', tty_out);
 			if (!is_confirm) {
-				fputs("\033[30;48;5;37m{ \033[1;93mE\033[22;30mnter }\033[30;48;5;252m", tty_out);
+				fprintf(tty_out, "\033[30;48;5;37m{ \033[1;93mE\033[22;30mnter }%s", base_esc);
 				for (int c = b1_x + 9; c < box_w - 1; c++) fputc(' ', tty_out);
-				if (tty_out != stderr) fclose(tty_out);
-	} else {
-				if (sel == 0) fputs("\033[30;48;5;37m[ \033[93mY\033[30mes ]\033[30;48;5;252m", stdout);
-				else fputs("[ \033[34mY\033[30mes ]", stdout);
-				fputs("   ", stdout);
-				if (sel == 1) fputs("\033[30;48;5;37m[ \033[93mN\033[30mo ]\033[30;48;5;252m", stdout);
-				else fputs("[ \033[34mN\033[30mo ]", stdout);
-				for (int c = b2_x + 6; c < box_w - 1; c++) fputc(' ', stdout);
+			} else {
+				if (sel == 0) fprintf(tty_out, "\033[30;48;5;37m[ \033[93mY\033[30mes ]%s", base_esc);
+				else fprintf(tty_out, "[ \033[%smY%s ]", g_dialog_warn ? "93" : "34", g_dialog_warn ? "\033[97mes" : "\033[30mes");
+				fputs("   ", tty_out);
+				if (sel == 1) fprintf(tty_out, "\033[30;48;5;37m[ \033[93mN\033[30mo ]%s", base_esc);
+				else fprintf(tty_out, "[ \033[%smN%s ]", g_dialog_warn ? "93" : "34", g_dialog_warn ? "\033[97mo" : "\033[30mo");
+				for (int c = b2_x + 6; c < box_w - 1; c++) fputc(' ', tty_out);
 			}
-			fputs("│", stdout);
-			printf("\033[%d;%dH└", start_y + box_h, start_x + 1);
+			fputs("│", tty_out);
+			fprintf(tty_out, "\033[%d;%dH└", start_y + box_h, start_x + 1);
 			char ind[32] = "";
 			if (lcnt > vis_lines) snprintf(ind, sizeof(ind), " %d/%d ", top + vis_lines, lcnt);
 			int ilen = (int)strlen(ind);
-			for (int c = 1; c < box_w - 1 - ilen; c++) fputs("─", stdout);
-			if (ilen > 0) fputs(ind, stdout);
-			fputs("┘\033[?2026l", stdout);
-			fflush(stdout);
+			for (int c = 1; c < box_w - 1 - ilen; c++) fputs("─", tty_out);
+			if (ilen > 0) fputs(ind, tty_out);
+			fputs("┘\033[?2026l", tty_out);
+			fflush(tty_out);
 			InputEvent ev = input_read();
 			if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) { top -= 3; if (top < 0) top = 0; continue; }
 			if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) { top += 3; if (top + vis_lines > lcnt) top = (lcnt > vis_lines) ? (lcnt - vis_lines) : 0; continue; }
@@ -1055,15 +1057,16 @@ int ui_dialog_show(int is_confirm, const char *title, const char *text) {
 				}
 			}
 		}
-		printf("\033[0m");
-		for (int r = 0; r < box_h; r++) printf("\033[%d;%dH%*s", start_y + 1 + r, start_x + 1, box_w, "");
-		printf("\033[?1006l\033[?1000l\033[?25h\033[u\033[0m");
-		fflush(stdout);
+		fprintf(tty_out, "\033[0m");
+		for (int r = 0; r < box_h; r++) fprintf(tty_out, "\033[%d;%dH%*s", start_y + 1 + r, start_x + 1, box_w, "");
+		fprintf(tty_out, "\033[?1006l\033[?1000l\033[?25h\033[u\033[0m");
+		fflush(tty_out);
+		if (tty_out != stderr) fclose(tty_out);
 	} else {
 		curs_set(0);
 		wnoutrefresh(stdscr);
 		WINDOW *win = newwin(box_h, box_w, start_y, start_x);
-		wbkgd(win, g_ui_theme.win_bg);
+		wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 		const char *blbls1[1] = { "[ Enter ]" };
 		const char *blbls2[2] = { "[ Yes ]", "[ No ]" };
 		int btn_x = is_confirm ? ((box_w - 16 < 2) ? 2 : (box_w - 16) / 2) : ((box_w - 9 < 2) ? 2 : (box_w - 9) / 2);
@@ -1108,6 +1111,257 @@ int ui_dialog_show(int is_confirm, const char *title, const char *text) {
 	return res;
 }
 
+int ui_dialog_image(const char *title, const char *img_path, int req_fmt, int req_w, int req_h, const char **btns, int count, char *out_buf, size_t out_sz) {
+	if (!img_path || !img_path[0]) return 0;
+	char rpath[MAX_PATH * 2], abs_p[MAX_PATH * 2];
+	const char *hm = getenv("HOME");
+	if (img_path[0] == '~' && (img_path[1] == '/' || img_path[1] == '\0') && hm && *hm)
+		snprintf(rpath, sizeof(rpath), "%s%s", hm, img_path + 1);
+	else if (img_path[0] != '/' && active_panel && active_panel->current_path[0] != '\0')
+		snprintf(rpath, sizeof(rpath), "%s/%s", active_panel->current_path, img_path);
+	else snprintf(rpath, sizeof(rpath), "%s", img_path);
+	if (realpath(rpath, abs_p) != NULL) snprintf(rpath, sizeof(rpath), "%s", abs_p);
+
+	KittyImageInfo kimg;
+	if (!kitty_gfx_supported() || !kitty_gfx_prepare(rpath, req_fmt, req_w, req_h, &kimg)) {
+		return ui_dialog_show(0, title ? title : "Image", "Cannot render image (requires Kitty terminal & valid image/raw file)");
+	}
+	const char *def_btns[1] = { "Close" };
+	if (!btns || count <= 0) { btns = def_btns; count = 1; }
+	if (count > 12) count = 12;
+	if (!title || !title[0]) title = "Image";
+
+	int height = 24, width = 80;
+	if (g_dialog_overlay) {
+		struct winsize ws; int tfd = open("/dev/tty", O_RDWR);
+		if (ioctl(tfd >= 0 ? tfd : STDERR_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0 && ws.ws_col > 0) { height = ws.ws_row; width = ws.ws_col; }
+		if (tfd >= 0) close(tfd);
+	} else getmaxyx(stdscr, height, width);
+
+	int box_w = width - 8; if (box_w > 100) box_w = 100; if (box_w < 44) box_w = width - 2;
+	int box_h = height - 4; if (box_h > 36) box_h = 36; if (box_h < 12) box_h = height - 2;
+	int start_y = (height - box_h) / 2, start_x = (width - box_w) / 2;
+	int img_r = box_h - 3, img_c = box_w - 4;
+
+	int b_x[12], b_w[12], total_bw = 0;
+	for (int i = 0; i < count; i++) {
+		int cw = (int)mbstowcs(NULL, btns[i], 0); if (cw < 0) cw = (int)strlen(btns[i]);
+		b_w[i] = cw + 4; b_x[i] = total_bw; total_bw += b_w[i] + (i + 1 < count ? 2 : 0);
+	}
+	int b_start = (box_w - total_bw) / 2; if (b_start < 2) b_start = 2;
+	for (int i = 0; i < count; i++) b_x[i] += b_start;
+
+	int sel = 0, res = 0, zoom = 1, pan_x = 0, pan_y = 0, btn_row = box_h - 2;
+	FILE *tty_out = g_dialog_overlay ? fopen("/dev/tty", "w") : NULL;
+	if (g_dialog_overlay && !tty_out) tty_out = stderr;
+	WINDOW *win = g_dialog_overlay ? NULL : newwin(box_h, box_w, start_y, start_x);
+	if (win) wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
+	else fprintf(tty_out, "\033[s\033[?25l\033[?1000h\033[?1006h");
+
+	while (1) {
+		int cw = kimg.width, ch = kimg.height;
+		if (zoom > 1 && kimg.width > 0 && kimg.height > 0) {
+			cw = kimg.width / zoom; if (cw < 16) cw = 16;
+			ch = kimg.height / zoom; if (ch < 16) ch = 16;
+			if (pan_x < 0) pan_x = 0;
+			if (pan_y < 0) pan_y = 0;
+			if (pan_x + cw > kimg.width) pan_x = kimg.width - cw;
+			if (pan_y + ch > kimg.height) pan_y = kimg.height - ch;
+		} else { zoom = 1; pan_x = 0; pan_y = 0; }
+
+		char hdr[256];
+		snprintf(hdr, sizeof(hdr), "%s [%s %dx%d %dx]", title, kimg.fmt_label, kimg.width, kimg.height, zoom);
+		if (g_dialog_overlay) {
+			const char *base_esc = g_dialog_warn ? "\033[1;97;48;5;160m" : "\033[30;48;5;252m";
+			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ %.*s ", base_esc, start_y + 1, start_x + 1, box_w - 6, hdr);
+			int used = 4 + (int)strlen(hdr); if (used > box_w - 2) used = box_w - 2;
+			for (int k = used; k < box_w - 1; k++) fputs("─", tty_out);
+			fputs("┐", tty_out);
+			for (int r = 0; r < img_r; r++) fprintf(tty_out, "\033[%d;%dH│%*s│", start_y + 2 + r, start_x + 1, box_w - 2, "");
+			fprintf(tty_out, "\033[%d;%dH│", start_y + btn_row + 1, start_x + 1);
+			int cx = 1;
+			for (int i = 0; i < count; i++) {
+				while (cx < b_x[i] && cx < box_w - 1) { fputc(' ', tty_out); cx++; }
+				if (i == sel) fprintf(tty_out, "\033[30;48;5;37m[ %s ]%s", btns[i], base_esc);
+				else fprintf(tty_out, "[ %s ]", btns[i]);
+				cx += b_w[i];
+			}
+			while (cx < box_w - 1) { fputc(' ', tty_out); cx++; }
+			fputs("│", tty_out);
+			fprintf(tty_out, "\033[%d;%dH└", start_y + box_h, start_x + 1);
+			for (int k = 1; k < box_w - 1; k++) fputs("─", tty_out);
+			fputs("┘\033[?2026l", tty_out);
+			fflush(tty_out);
+		} else {
+			werase(win); draw_win_box(win);
+			mvwprintw(win, 0, 2, " %.*s ", box_w - 6, hdr);
+			for (int i = 0; i < count; i++) {
+				wattrset(win, (i == sel) ? (chtype)COLOR_PAIR(2) : (chtype)(g_dialog_warn ? (COLOR_PAIR(17) | A_BOLD) : g_ui_theme.win_bg));
+				mvwprintw(win, btn_row, b_x[i], "[ %s ]", btns[i]);
+			}
+			wattrset(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
+			printf("\033[?2026h"); fflush(stdout); wnoutrefresh(win); doupdate(); printf("\033[?2026l"); fflush(stdout);
+		}
+		kitty_gfx_clear();
+		kitty_gfx_draw(&kimg, start_y + 1, start_x + 2, img_c, img_r, pan_x, pan_y, zoom > 1 ? cw : 0, zoom > 1 ? ch : 0);
+
+		InputEvent ev = input_read();
+		if (ev.action == ACT_ESC || ev.action == ACT_F10) { res = 0; break; }
+		if (ev.action == ACT_CHAR && (ev.ch == L'+' || ev.ch == L'=')) { if (zoom < 32) zoom *= 2; continue; }
+		if (ev.action == ACT_CHAR && ev.ch == L'-') { if (zoom > 1) zoom /= 2; continue; }
+		if (ev.action == ACT_CHAR && (ev.ch == L'0' || ev.ch == L'*')) { zoom = 1; pan_x = 0; pan_y = 0; continue; }
+		int is_wasd = (ev.action == ACT_CHAR && wcschr(L"wWaAsSdDцЦфФыЫвВ", ev.ch) != NULL);
+		int is_shift_pan = (ev.action == ACT_SHIFT_UP || ev.action == ACT_SHIFT_DOWN || ev.action == ACT_SHIFT_LEFT || ev.action == ACT_SHIFT_RIGHT || ev.action == ACT_CTRL_LEFT || ev.action == ACT_CTRL_RIGHT);
+		if (is_wasd || is_shift_pan || ev.action == ACT_UP || ev.action == ACT_DOWN || (count == 1 && (ev.action == ACT_LEFT || ev.action == ACT_RIGHT))) {
+			int sx = (cw > 10) ? (cw / 8) : 10, sy = (ch > 10) ? (ch / 8) : 10;
+			if (ev.action == ACT_UP || ev.action == ACT_SHIFT_UP || (ev.action == ACT_CHAR && wcschr(L"wWцЦ", ev.ch))) pan_y -= sy;
+			if (ev.action == ACT_DOWN || ev.action == ACT_SHIFT_DOWN || (ev.action == ACT_CHAR && wcschr(L"sSыЫ", ev.ch))) pan_y += sy;
+			if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_LEFT || ev.action == ACT_CTRL_LEFT || (ev.action == ACT_CHAR && wcschr(L"aAфФ", ev.ch))) pan_x -= sx;
+			if (ev.action == ACT_RIGHT || ev.action == ACT_SHIFT_RIGHT || ev.action == ACT_CTRL_RIGHT || (ev.action == ACT_CHAR && wcschr(L"dDвВ", ev.ch))) pan_x += sx;
+			continue;
+		}
+		if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) { sel = (sel + count - 1) % count; continue; }
+		if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) { sel = (sel + 1) % count; continue; }
+		if (ev.action == ACT_ENTER || (ev.action == ACT_CHAR && ev.ch == L' ')) { res = 1; break; }
+		if (ev.action == ACT_CHAR && ev.ch >= L'1' && ev.ch <= L'9' && (ev.ch - L'1') < count) { sel = (int)(ev.ch - L'1'); res = 1; break; }
+		if (ev.action == ACT_MOUSE_LEFT) {
+			int wy = ev.mouse_y - start_y, wx = ev.mouse_x - start_x;
+			if (wy == btn_row) {
+				for (int i = 0; i < count; i++) if (wx >= b_x[i] && wx < b_x[i] + b_w[i]) { sel = i; res = 1; break; }
+				if (res) break;
+			}
+		}
+	}
+	kitty_gfx_clear();
+	kitty_gfx_free(&kimg);
+	if (g_dialog_overlay) {
+		fprintf(tty_out, "\033[0m");
+		for (int r = 0; r < box_h; r++) fprintf(tty_out, "\033[%d;%dH%*s", start_y + 1 + r, start_x + 1, box_w, "");
+		fprintf(tty_out, "\033[?1006l\033[?1000l\033[?25h\033[u\033[0m");
+		fflush(tty_out);
+		if (tty_out != stderr) fclose(tty_out);
+	} else { delwin(win); touchwin(stdscr); }
+	if (res && out_buf && out_sz > 0) snprintf(out_buf, out_sz, "%s", btns[sel]);
+	return res;
+}
+
+int ui_dialog_buttons(const char *title, const char *text, const char **btns, int count, char *out_buf, size_t out_sz) {
+	if (!btns || count <= 0 || !out_buf || out_sz == 0) return 0;
+	if (count > 16) count = 16;
+	if (!title || !title[0]) title = "Select";
+	int has_txt = (text && text[0] != '\0');
+
+	int height = 24, width = 80;
+	if (g_dialog_overlay) {
+		struct winsize ws;
+		int tfd = open("/dev/tty", O_RDWR);
+		if (ioctl(tfd >= 0 ? tfd : STDERR_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0 && ws.ws_col > 0) { height = ws.ws_row; width = ws.ws_col; }
+		if (tfd >= 0) close(tfd);
+	} else getmaxyx(stdscr, height, width);
+
+	int b_x[16], b_w[16], total_bw = 0;
+	for (int i = 0; i < count; i++) {
+		int cw = (int)mbstowcs(NULL, btns[i], 0);
+		if (cw < 0) cw = (int)strlen(btns[i]);
+		b_w[i] = cw + 4;
+		b_x[i] = total_bw;
+		total_bw += b_w[i] + (i + 1 < count ? 2 : 0);
+	}
+	int tcols = (int)mbstowcs(NULL, title, 0); if (tcols < 0) tcols = (int)strlen(title);
+	int pcols = has_txt ? (int)mbstowcs(NULL, text, 0) : 0; if (pcols < 0) pcols = (int)strlen(text);
+	int box_w = total_bw + 6;
+	if (tcols + 6 > box_w) box_w = tcols + 6;
+	if (pcols + 6 > box_w) box_w = pcols + 6;
+	if (box_w > width - 2) box_w = width - 2;
+	int box_h = has_txt ? 5 : 3;
+	int start_y = (height - box_h) / 2, start_x = (width - box_w) / 2;
+	int b_start = (box_w - total_bw) / 2; if (b_start < 2) b_start = 2;
+	for (int i = 0; i < count; i++) b_x[i] += b_start;
+	int sel = 0, res = 0, btn_row = has_txt ? 3 : 1;
+
+	if (g_dialog_overlay) {
+		FILE *tty_out = fopen("/dev/tty", "w");
+		if (!tty_out) tty_out = stderr;
+		const char *base_esc = g_dialog_warn ? "\033[1;97;48;5;160m" : "\033[30;48;5;252m";
+		fprintf(tty_out, "\033[s\033[?25l\033[?1000h\033[?1006h");
+		while (1) {
+			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ %.*s ", base_esc, start_y + 1, start_x + 1, box_w - 6, title);
+			int used = 4 + (tcols > box_w - 6 ? box_w - 6 : tcols);
+			for (int k = used; k < box_w - 1; k++) fputs("─", tty_out);
+			fputs("┐", tty_out);
+			if (has_txt) {
+				fprintf(tty_out, "\033[%d;%dH│ %.*s", start_y + 2, start_x + 1, box_w - 4, text);
+				for (int sp = pcols; sp < box_w - 4; sp++) fputc(' ', tty_out);
+				fputs(" │", tty_out);
+			}
+			fprintf(tty_out, "\033[%d;%dH│", start_y + btn_row + 1, start_x + 1);
+			int cx = 1;
+			for (int i = 0; i < count; i++) {
+				while (cx < b_x[i] && cx < box_w - 1) { fputc(' ', tty_out); cx++; }
+				if (i == sel) fprintf(tty_out, "\033[30;48;5;37m[ %s ]%s", btns[i], base_esc);
+				else fprintf(tty_out, "[ %s ]", btns[i]);
+				cx += b_w[i];
+			}
+			while (cx < box_w - 1) { fputc(' ', tty_out); cx++; }
+			fputs("│", tty_out);
+			fprintf(tty_out, "\033[%d;%dH└", start_y + box_h, start_x + 1);
+			for (int k = 1; k < box_w - 1; k++) fputs("─", tty_out);
+			fputs("┘\033[?2026l", tty_out);
+			fflush(tty_out);
+
+			InputEvent ev = input_read();
+			if (ev.action == ACT_ESC || ev.action == ACT_F10) { res = 0; break; }
+			if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) { sel = (sel + count - 1) % count; continue; }
+			if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) { sel = (sel + 1) % count; continue; }
+			if (ev.action == ACT_ENTER || (ev.action == ACT_CHAR && ev.ch == L' ')) { res = 1; break; }
+			if (ev.action == ACT_CHAR && ev.ch >= L'1' && ev.ch <= L'9' && (ev.ch - L'1') < count) { sel = (int)(ev.ch - L'1'); res = 1; break; }
+			if (ev.action == ACT_MOUSE_LEFT) {
+				int wy = ev.mouse_y - start_y, wx = ev.mouse_x - start_x;
+				if (wy == btn_row) {
+					for (int i = 0; i < count; i++) if (wx >= b_x[i] && wx < b_x[i] + b_w[i]) { sel = i; res = 1; break; }
+					if (res) break;
+				}
+			}
+		}
+		fprintf(tty_out, "\033[0m");
+		for (int r = 0; r < box_h; r++) fprintf(tty_out, "\033[%d;%dH%*s", start_y + 1 + r, start_x + 1, box_w, "");
+		fprintf(tty_out, "\033[?1006l\033[?1000l\033[?25h\033[u\033[0m");
+		fflush(tty_out);
+		if (tty_out != stderr) fclose(tty_out);
+	} else {
+		curs_set(0); wnoutrefresh(stdscr);
+		WINDOW *win = newwin(box_h, box_w, start_y, start_x);
+		wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
+		while (1) {
+			draw_win_box(win);
+			mvwprintw(win, 0, 2, " %.*s ", box_w - 6, title);
+			if (has_txt) mvwprint_utf8(win, 1, 3, box_w - 6, text);
+			for (int i = 0; i < count; i++) {
+				wattrset(win, (i == sel) ? (chtype)COLOR_PAIR(2) : (chtype)(g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg));
+				mvwprintw(win, btn_row, b_x[i], "[ %s ]", btns[i]);
+			}
+			wattrset(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
+			printf("\033[?2026h"); fflush(stdout); wnoutrefresh(win); doupdate(); printf("\033[?2026l"); fflush(stdout);
+			InputEvent ev = input_read();
+			if (ev.action == ACT_ESC || ev.action == ACT_F10) { res = 0; break; }
+			if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) { sel = (sel + count - 1) % count; continue; }
+			if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) { sel = (sel + 1) % count; continue; }
+			if (ev.action == ACT_ENTER || (ev.action == ACT_CHAR && ev.ch == L' ')) { res = 1; break; }
+			if (ev.action == ACT_CHAR && ev.ch >= L'1' && ev.ch <= L'9' && (ev.ch - L'1') < count) { sel = (int)(ev.ch - L'1'); res = 1; break; }
+			if (ev.action == ACT_MOUSE_LEFT) {
+				int wy = ev.mouse_y - start_y, wx = ev.mouse_x - start_x;
+				if (wy == btn_row) {
+					for (int i = 0; i < count; i++) if (wx >= b_x[i] && wx < b_x[i] + b_w[i]) { sel = i; res = 1; break; }
+					if (res) break;
+				}
+			}
+		}
+		delwin(win); touchwin(stdscr);
+	}
+	if (res) snprintf(out_buf, out_sz, "%s", btns[sel]);
+	return res;
+}
+
 int ui_dialog_menu(const char *title, const char **items, int count, char *out_buf, size_t out_sz) {
 	if (!items || count <= 0 || !out_buf || out_sz == 0) return 0;
 	if (!title || !title[0]) title = "Select";
@@ -1144,7 +1398,7 @@ int ui_dialog_menu(const char *title, const char **items, int count, char *out_b
 		while (1) {
 			if (sel < top) top = sel;
 			if (sel >= top + vis) top = sel - vis + 1;
-			fprintf(tty_out, "\033[?2026h\033[30;48;5;252m\033[%d;%dH┌─ ", start_y + 1, start_x + 1);
+			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ ", g_dialog_warn ? "\033[1;97;48;5;160m" : "\033[30;48;5;252m", start_y + 1, start_x + 1);
 			wchar_t wt[256]; size_t wn = mbstowcs(wt, title, 255);
 			int tcols = 0, max_tc = box_w - 6;
 			if (wn != (size_t)-1) {
@@ -1162,7 +1416,7 @@ int ui_dialog_menu(const char *title, const char **items, int count, char *out_b
 				int ic = (int)mbstowcs(NULL, it, 0); if (ic < 0) ic = (int)strlen(it);
 				fprintf(tty_out, " %.*s", iw * 2, it);
 				for (int sp = ic + 1; sp < iw; sp++) fputc(' ', tty_out);
-				if (idx == sel) fputs("\033[30;48;5;252m", tty_out);
+				if (idx == sel) fputs(g_dialog_warn ? "\033[1;97;48;5;160m" : "\033[30;48;5;252m", tty_out);
 				fputs(" │", tty_out);
 			}
 
@@ -1200,7 +1454,7 @@ int ui_dialog_menu(const char *title, const char **items, int count, char *out_b
 		curs_set(0);
 		wnoutrefresh(stdscr);
 		WINDOW *win = newwin(box_h, box_w, start_y, start_x);
-		wbkgd(win, g_ui_theme.win_bg);
+		wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 		while (1) {
 			if (sel < top) top = sel;
 			if (sel >= top + vis) top = sel - vis + 1;
@@ -1208,11 +1462,11 @@ int ui_dialog_menu(const char *title, const char **items, int count, char *out_b
 			mvwprintw(win, 0, 2, " %.*s ", box_w - 6, title);
 			for (int r = 0; r < vis; r++) {
 				int idx = top + r;
-				wattrset(win, (idx == sel) ? (chtype)COLOR_PAIR(2) : (chtype)g_ui_theme.win_bg);
+				wattrset(win, (idx == sel) ? (chtype)COLOR_PAIR(2) : (chtype)(g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg));
 				mvwhline(win, 1 + r, 2, ' ', iw);
 				mvwprint_utf8(win, 1 + r, 3, iw - 2, items[idx]);
 			}
-			wattrset(win, g_ui_theme.win_bg);
+			wattrset(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 			if (count > vis) mvwprintw(win, box_h - 1, box_w - 11, " %d/%d ", sel + 1, count);
 			printf("\033[?2026h"); fflush(stdout); wnoutrefresh(win); doupdate(); printf("\033[?2026l"); fflush(stdout);
 			InputEvent ev = input_read();
@@ -1275,7 +1529,7 @@ int ui_dialog_input(const char *title, const char *prompt, char *out_buf, size_t
 			if (cur < scroll) scroll = cur;
 			if (cur > scroll + iw - 1) scroll = cur - iw + 1;
 			if (scroll < 0) scroll = 0;
-			fprintf(tty_out, "\033[?2026h\033[30;48;5;252m\033[%d;%dH┌─ ", start_y + 1, start_x + 1);
+			fprintf(tty_out, "\033[?2026h%s\033[%d;%dH┌─ ", g_dialog_warn ? "\033[1;97;48;5;160m" : "\033[30;48;5;252m", start_y + 1, start_x + 1);
 			wchar_t wt[256]; size_t wn = mbstowcs(wt, title, 255);
 			int tcols = 0, max_tc = box_w - 6;
 			if (wn != (size_t)-1) {
@@ -1403,7 +1657,7 @@ int ui_dialog_input(const char *title, const char *prompt, char *out_buf, size_t
 		curs_set(0);
 		wnoutrefresh(stdscr);
 		WINDOW *win = newwin(box_h, box_w, start_y, start_x);
-		wbkgd(win, g_ui_theme.win_bg);
+		wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 		const char *blbls[2] = { "[ OK ]", "[ Cancel ]" };
 		int b1_x = (box_w - 19) / 2;
 		UiButtonRow btns = { blbls, 2, 3, b1_x, 3, -1 };
@@ -1475,17 +1729,20 @@ int ui_dialog_input(const char *title, const char *prompt, char *out_buf, size_t
 static void dlg_subst_vars(const char *src, char *dst, size_t dsz, char names[32][64], char vals[32][4096], int vcnt) {
 	size_t j = 0;
 	for (size_t i = 0; src[i] && j + 1 < dsz; ) {
-		if (src[i] == '$' && src[i + 1] == '{') {
-			const char *end = strchr(src + i + 2, '}');
-			if (end) {
-				size_t nl = (size_t)(end - (src + i + 2));
+		if (src[i] == '$' && (src[i + 1] == '{' || isalpha((unsigned char)src[i + 1]) || src[i + 1] == '_')) {
+			int br = (src[i + 1] == '{');
+			const char *ns = src + i + (br ? 2 : 1), *ne = ns;
+			if (br) { ne = strchr(ns, '}'); }
+			else { while (isalnum((unsigned char)*ne) || *ne == '_') ne++; }
+			if (ne && ne > ns) {
+				size_t nl = (size_t)(ne - ns);
 				const char *rep = NULL;
 				for (int k = vcnt - 1; k >= 0; k--) {
-					if (strlen(names[k]) == nl && strncmp(names[k], src + i + 2, nl) == 0) { rep = vals[k]; break; }
+					if (strlen(names[k]) == nl && strncmp(names[k], ns, nl) == 0) { rep = vals[k]; break; }
 				}
-				if (!rep && nl < 63) { char vn[64]; memcpy(vn, src + i + 2, nl); vn[nl] = '\0'; rep = getenv(vn); }
+				if (!rep && nl < 63) { char vn[64]; memcpy(vn, ns, nl); vn[nl] = '\0'; rep = getenv(vn); }
 				if (rep) { size_t rl = strlen(rep); if (j + rl >= dsz) rl = dsz - 1 - j; memcpy(dst + j, rep, rl); j += rl; }
-				i = (size_t)(end - src) + 1;
+				i = (size_t)(ne - src) + (br ? 1 : 0);
 				continue;
 			}
 		}
@@ -1513,6 +1770,26 @@ static int dlg_split_args(const char *line, char argv[16][1024]) {
 	return argc;
 }
 
+static int dlg_parse_img_args(char argv[16][1024], int start, int end, const char **out_path, int *fmt, int *w, int *h, const char *btns[12], int *bcnt) {
+	*out_path = NULL; *fmt = 0; *w = 0; *h = 0; *bcnt = 0;
+	for (int i = start; i < end; i++) {
+		const char *a = argv[i];
+		if (!*out_path) { *out_path = a; continue; }
+		if (strcasecmp(a, "rgb") == 0) { *fmt = 24; continue; }
+		if (strcasecmp(a, "rgba") == 0) { *fmt = 32; continue; }
+		char *x = strpbrk(a, "xX");
+		if (x && x > a && isdigit((unsigned char)a[0]) && isdigit((unsigned char)x[1])) {
+			char *e = NULL; long vw = strtol(a, &e, 10);
+			if (e == x) { long vh = strtol(x + 1, &e, 10); if (*e == '\0' && vw > 0 && vh > 0) { *w = (int)vw; *h = (int)vh; continue; } }
+		}
+		if (strchr(a, '|')) {
+			char *tok = strtok((char *)a, "|");
+			while (tok && *bcnt < 12) { btns[(*bcnt)++] = tok; tok = strtok(NULL, "|"); }
+		} else if (*bcnt < 12) { btns[(*bcnt)++] = a; }
+	}
+	return (*out_path != NULL);
+}
+
 int ui_dialog_run_form(const char *spec_text, int allow_bg) {
 	int is_oneline = 0;
 	const char *chk = spec_text ? spec_text : "";
@@ -1521,7 +1798,7 @@ int ui_dialog_run_form(const char *spec_text, int allow_bg) {
 		if (!*chk) break;
 		if (*chk == '#' || *chk == ';') { while (*chk && *chk != '\n') chk++; continue; }
 		if (*chk == '!' || !strncasecmp(chk, "msg", 3) || !strncasecmp(chk, "confirm", 7) ||
-		    !strncasecmp(chk, "input", 5) || !strncasecmp(chk, "menu", 4) || !strncasecmp(chk, "exec", 4) || !strncasecmp(chk, "if", 2)) is_oneline = 1;
+		    !strncasecmp(chk, "input", 5) || !strncasecmp(chk, "menu", 4) || !strncasecmp(chk, "buttons", 7) || !strncasecmp(chk, "image", 5) || !strncasecmp(chk, "exec", 4) || !strncasecmp(chk, "if", 2) || !strncasecmp(chk, "set ", 4) || strchr(chk, '=') != NULL) is_oneline = 1;
 		break;
 	}
 	if (is_oneline) {
@@ -1605,6 +1882,19 @@ int ui_dialog_run_form(const char *spec_text, int allow_bg) {
 				continue;
 			}
 			if (!parent_ok) continue;
+			char *eqp = strchr(t, '=');
+			if (eqp && t[0] != '!' && strncasecmp(t, "msg ", 4) && strncasecmp(t, "confirm ", 8) && strncasecmp(t, "input ", 6) && strncasecmp(t, "menu ", 5) && strncasecmp(t, "buttons ", 8) && strncasecmp(t, "exec ", 5)) {
+				*eqp = '\0'; char *vn = t, *vv = eqp + 1;
+				if (!strncasecmp(vn, "set ", 4)) vn += 4;
+				while (*vn == ' ' || *vn == '\t' || *vn == '$' || *vn == '{') vn++;
+				size_t vnl = strlen(vn); while (vnl > 0 && (vn[vnl - 1] == ' ' || vn[vnl - 1] == '\t' || vn[vnl - 1] == '}')) vn[--vnl] = '\0';
+				while (*vv == ' ' || *vv == '\t') vv++;
+				size_t vvl = strlen(vv);
+				if (vvl >= 2 && ((vv[0] == '"' && vv[vvl - 1] == '"') || (vv[0] == '\'' && vv[vvl - 1] == '\''))) { vv[vvl - 1] = '\0'; vv++; }
+				dlg_subst_vars(vv, sub, sizeof(sub), vnames, vvals, vcnt);
+				if (vnl > 0 && vcnt < 32) { snprintf(vnames[vcnt], 64, "%s", vn); snprintf(vvals[vcnt++], 4096, "%s", sub); }
+				continue;
+			}
 			dlg_subst_vars(t, sub, sizeof(sub), vnames, vvals, vcnt);
 			if (sub[0] == '!' || (strncasecmp(sub, "exec", 4) == 0 && (sub[4] == ' ' || sub[4] == '\t'))) {
 				const char *cmd = (sub[0] == '!') ? (sub + 1) : (sub + 4);
@@ -1615,12 +1905,14 @@ int ui_dialog_run_form(const char *spec_text, int allow_bg) {
 			}
 			char av[16][1024]; int ac = dlg_split_args(sub, av);
 			if (ac <= 0) continue;
-			char var_to[64] = "", bg_c[64] = ""; int pos_c = 0; char pos[8][1024];
+			char var_to[64] = "", bg_c[64] = ""; int pos_c = 0, step_warn = 0; char pos[8][1024];
 			for (int k = 1; k < ac; k++) {
 				if (strcmp(av[k], "->") == 0 && k + 1 < ac) { snprintf(var_to, sizeof(var_to), "%s", av[++k]); }
 				else if (strncmp(av[k], "bg=", 3) == 0) { snprintf(bg_c, sizeof(bg_c), "%s", av[k] + 3); }
+				else if (strcasecmp(av[k], "warn") == 0 || strcasecmp(av[k], "theme=red") == 0) { step_warn = 1; }
 				else if (pos_c < 8) { snprintf(pos[pos_c++], sizeof(pos[0]), "%s", av[k]); }
 			}
+			int prev_w = g_dialog_warn; if (step_warn) g_dialog_warn = 1;
 			if (allow_bg && bg_c[0] && !bg_init) {
 				ui_init(); nonl(); idlok(stdscr, FALSE); idcok(stdscr, FALSE); scrollok(stdscr, FALSE); input_enable_raw();
 				if (ui_apply_bg_color(bg_c) != 0) { bkgd(COLOR_PAIR(1)); refresh(); }
@@ -1634,11 +1926,21 @@ int ui_dialog_run_form(const char *spec_text, int allow_bg) {
 			else if (strcasecmp(av[0], "input") == 0) {
 				if (pos_c >= 3) snprintf(res_v, sizeof(res_v), "%s", pos[2]);
 				ok = ui_dialog_input(ttl, txt, res_v, sizeof(res_v)); has_out = 1;
+			} else if (strcasecmp(av[0], "image") == 0) {
+				const char *ip = NULL, *ib[12]; int ifmt = 0, iw = 0, ih = 0, ibc = 0;
+				if (dlg_parse_img_args(pos, 1, pos_c, &ip, &ifmt, &iw, &ih, ib, &ibc)) ok = ui_dialog_image(ttl, ip, ifmt, iw, ih, ib, ibc, res_v, sizeof(res_v));
+				else ok = 0;
+				has_out = 1;
+			} else if (strcasecmp(av[0], "buttons") == 0) {
+				const char *arr[16]; int ic = 0; char *tok = strtok(pos_c >= 3 ? pos[2] : pos[1], "|");
+				while (tok && ic < 16) { arr[ic++] = tok; tok = strtok(NULL, "|"); }
+				ok = (ic > 0) ? ui_dialog_buttons(ttl, pos_c >= 3 ? pos[1] : "", arr, ic, res_v, sizeof(res_v)) : 0; has_out = 1;
 			} else if (strcasecmp(av[0], "menu") == 0) {
 				const char *arr[128]; int ic = 0; char *tok = strtok(pos[1], "|");
 				while (tok && ic < 128) { arr[ic++] = tok; tok = strtok(NULL, "|"); }
 				ok = (ic > 0) ? ui_dialog_menu(ttl, arr, ic, res_v, sizeof(res_v)) : 0; has_out = 1;
 			}
+			g_dialog_warn = prev_w;
 			if (ok && has_out) {
 				if (var_to[0] && vcnt < 32) {
 					snprintf(vnames[vcnt], sizeof(vnames[0]), "%s", var_to);
@@ -1738,14 +2040,17 @@ static int ui_exec_single_dialog(const char *cmd_part, char *out_val, size_t out
 		argc_d++;
 	}
 
-	int mode = 0, off_a = 0;
-	if (argc_d > 0) {
-		if (strcmp(args[0], "msg") == 0) { mode = 0; off_a = 1; }
-		else if (strcmp(args[0], "confirm") == 0) { mode = 1; off_a = 1; }
-		else if (strcmp(args[0], "input") == 0) { mode = 2; off_a = 1; }
-		else if (strcmp(args[0], "menu") == 0) { mode = 3; off_a = 1; }
-		else if (strcmp(args[0], "form") == 0) { mode = 4; off_a = 1; }
-		else if (strlen(args[0]) > 7 && strcasecmp(args[0] + strlen(args[0]) - 7, ".dialog") == 0) { mode = 4; off_a = 0; }
+	int mode = 0, off_a = 0, prev_dw = g_dialog_warn;
+	while (off_a < argc_d && (strcmp(args[off_a], "--warn") == 0 || strcmp(args[off_a], "-w") == 0)) { g_dialog_warn = 1; off_a++; }
+	if (argc_d > off_a) {
+		if (strcmp(args[off_a], "msg") == 0) { mode = 0; off_a++; }
+		else if (strcmp(args[off_a], "confirm") == 0) { mode = 1; off_a++; }
+		else if (strcmp(args[off_a], "input") == 0) { mode = 2; off_a++; }
+		else if (strcmp(args[off_a], "menu") == 0) { mode = 3; off_a++; }
+		else if (strcmp(args[off_a], "buttons") == 0) { mode = 5; off_a++; }
+		else if (strcmp(args[off_a], "image") == 0) { mode = 6; off_a++; }
+		else if (strcmp(args[off_a], "form") == 0) { mode = 4; off_a++; }
+		else if (strlen(args[off_a]) > 7 && strcasecmp(args[off_a] + strlen(args[off_a]) - 7, ".dialog") == 0) { mode = 4; }
 	}
 	int rem = argc_d - off_a;
 	int prev_ov = g_dialog_overlay;
@@ -1759,6 +2064,22 @@ static int ui_exec_single_dialog(const char *cmd_part, char *out_val, size_t out
 		if (rem >= 3) snprintf(buf, sizeof(buf), "%s", args[off_a + 2]);
 		ok = ui_dialog_input(ititle, iprompt, buf, sizeof(buf));
 		if (ok) { setenv("XC_DIALOG_OUT", buf, 1); if (out_val && out_sz > 0) snprintf(out_val, out_sz, "%s", buf); }
+	} else if (mode == 6) {
+		const char *ititle = (rem >= 2) ? args[off_a] : "Image";
+		int istart = (rem >= 2) ? (off_a + 1) : off_a;
+		const char *ip = NULL, *ib[12]; int ifmt = 0, iw = 0, ih = 0, ibc = 0;
+		char out_i[1024] = "";
+		ok = dlg_parse_img_args(args, istart, argc_d, &ip, &ifmt, &iw, &ih, ib, &ibc) ? ui_dialog_image(ititle, ip, ifmt, iw, ih, ib, ibc, out_i, sizeof(out_i)) : 0;
+		if (ok) { setenv("XC_DIALOG_OUT", out_i, 1); if (out_val && out_sz > 0) snprintf(out_val, out_sz, "%s", out_i); }
+	} else if (mode == 5) {
+		const char *btitle = (rem >= 1) ? args[off_a] : "Select";
+		const char *btxt = (rem >= 3) ? args[off_a + 1] : "";
+		int bstart = (rem >= 3) ? 2 : 1;
+		const char *bitems[16]; int bcnt = 0;
+		for (int k = bstart; k < rem && bcnt < 16; k++) bitems[bcnt++] = args[off_a + k];
+		char out_b[1024] = "";
+		ok = (bcnt > 0) ? ui_dialog_buttons(btitle, btxt, bitems, bcnt, out_b, sizeof(out_b)) : 0;
+		if (ok) { setenv("XC_DIALOG_OUT", out_b, 1); if (out_val && out_sz > 0) snprintf(out_val, out_sz, "%s", out_b); }
 	} else if (mode == 3) {
 		const char *mtitle = (rem >= 1) ? args[off_a] : "Select";
 		const char *mitems[64]; int mcnt = 0;
@@ -1772,7 +2093,10 @@ static int ui_exec_single_dialog(const char *cmd_part, char *out_val, size_t out
 		char *dyn_txt = NULL;
 		if (src[0] != '\0') {
 			char fpath[MAX_PATH * 2];
-			if (src[0] != '/' && active_panel && active_panel->current_path[0] != '\0')
+			const char *hm = getenv("HOME");
+			if (src[0] == '~' && (src[1] == '/' || src[1] == '\0') && hm && *hm)
+				snprintf(fpath, sizeof(fpath), "%s%s", hm, src + 1);
+			else if (src[0] != '/' && active_panel && active_panel->current_path[0] != '\0')
 				snprintf(fpath, sizeof(fpath), "%s/%s", active_panel->current_path, src);
 			else snprintf(fpath, sizeof(fpath), "%s", src);
 			struct stat st;
@@ -1792,11 +2116,13 @@ static int ui_exec_single_dialog(const char *cmd_part, char *out_val, size_t out
 		free(dyn_txt);
 	}
 	g_dialog_overlay = prev_ov;
+	g_dialog_warn = prev_dw;
 	return ok ? 1 : 0;
 }
 
 int ui_try_builtin_dialog_cmd(const char *raw_cmd) {
-	if (!raw_cmd) return 0;
+	static int in_dlg = 0;
+	if (!raw_cmd || in_dlg) return 0;
 	/* Шаг A: развернуть все подстановки $(:dialog ...) и $(:D ...) в строке */
 	char buf[MAX_CMD * 2];
 	snprintf(buf, sizeof(buf), "%s", raw_cmd);
@@ -1832,7 +2158,7 @@ int ui_try_builtin_dialog_cmd(const char *raw_cmd) {
 		     (strncmp(c, ":D", 2) == 0 && (c[2] == '\0' || c[2] == ' ' || c[2] == '\t')))) { has_dlg = 1; break; }
 	}
 	if (!has_dlg) {
-		if (strcmp(buf, raw_cmd) != 0) { execute_system_command(buf); return 1; }
+		if (strcmp(buf, raw_cmd) != 0) { in_dlg = 1; execute_system_command(buf); in_dlg = 0; return 1; }
 		return 0;
 	}
 
@@ -1889,8 +2215,8 @@ int ui_try_builtin_dialog_cmd(const char *raw_cmd) {
 		if (!is_assign) {
 			int r = ui_exec_single_dialog(exp_seg, NULL, 0);
 			if (r == -1) {
-				if (amp) { *amp = '&'; execute_system_command(cur); break; }
-				execute_system_command(exp_seg);
+				if (amp) { *amp = '&'; in_dlg = 1; execute_system_command(cur); in_dlg = 0; break; }
+				in_dlg = 1; execute_system_command(exp_seg); in_dlg = 0;
 			} else if (r == 0) break;
 		}
 		cur = amp ? (amp + 2) : NULL;
@@ -1912,7 +2238,7 @@ static int ui_input_ex(const char *title, const char *prompt, char *buf, int max
 
 	WINDOW *win = newwin(box_h, box_w, start_y, start_x);
 	keypad(win, TRUE);
-	wbkgd(win, g_ui_theme.win_bg);
+	wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	wchar_t wbuf[MAX_PATH];
 	size_t conv = mbstowcs(wbuf, buf, MAX_PATH - 1);
@@ -2149,7 +2475,7 @@ static int ui_input_combo_ex(const char *title, const char *prompt, char *buf, i
 	int box_w = width - 4; if (box_w > 70) box_w = 70; if (box_w < 36) box_w = 36;
 	int box_h = 6, start_y = (height - box_h) / 2, start_x = (width - box_w) / 2;
 	WINDOW *win = newwin(box_h, box_w, start_y, start_x);
-	keypad(win, TRUE); wbkgd(win, g_ui_theme.win_bg);
+	keypad(win, TRUE); wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	wchar_t wbuf[MAX_PATH];
 	size_t conv = mbstowcs(wbuf, buf, MAX_PATH - 1);
@@ -2306,7 +2632,7 @@ static void ui_show_help_lines(const char *title, const char **lines, int total)
 
 	curs_set(0);
 	WINDOW *win = newwin(box_h, box_w, start_y, start_x);
-	wbkgd(win, g_ui_theme.win_bg);
+	wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	while (1) {
 		int f_total = 0;
@@ -3005,7 +3331,7 @@ void ui_user_menu(void) {
 					free_user_menu_tree(root);
 					delwin(win);
 					touchwin(stdscr);
-					execute_system_command(final_cmd);
+					if (!ui_try_builtin_dialog_cmd(final_cmd)) execute_system_command(final_cmd);
 					load_directory(&left_panel);
 					load_directory(&right_panel);
 					return;
@@ -3024,7 +3350,7 @@ void ui_user_menu(void) {
 					free_user_menu_tree(root);
 					delwin(win);
 					touchwin(stdscr);
-					execute_system_command(final_cmd);
+					if (!ui_try_builtin_dialog_cmd(final_cmd)) execute_system_command(final_cmd);
 					load_directory(&left_panel);
 					load_directory(&right_panel);
 					return;
@@ -3508,7 +3834,7 @@ int ui_search_dialog(char *search_buf, int s_max, int *case_sens, int *use_regex
 	int h, w; getmaxyx(stdscr, h, w);
 	int bw = (w - 10 > 70) ? 70 : ((w - 10 < 44) ? 44 : w - 10), bh = 8;
 	int sy = (h - bh) / 2, sx = (w - bw) / 2;
-	WINDOW *win = newwin(bh, bw, sy, sx); keypad(win, TRUE); wbkgd(win, g_ui_theme.win_bg);
+	WINDOW *win = newwin(bh, bw, sy, sx); keypad(win, TRUE); wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	wchar_t wb[MAX_PATH];
 	size_t n = mbstowcs(wb, search_buf, MAX_PATH - 1);
@@ -3581,7 +3907,7 @@ int ui_replace_dialog(char *search_buf, int s_max, char *replace_buf, int r_max,
 	int h, w; getmaxyx(stdscr, h, w);
 	int bw = (w - 10 > 70) ? 70 : ((w - 10 < 44) ? 44 : w - 10), bh = 11;
 	int sy = (h - bh) / 2, sx = (w - bw) / 2;
-	WINDOW *win = newwin(bh, bw, sy, sx); keypad(win, TRUE); wbkgd(win, g_ui_theme.win_bg);
+	WINDOW *win = newwin(bh, bw, sy, sx); keypad(win, TRUE); wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	wchar_t wb[2][MAX_PATH];
 	for (int f = 0; f < 2; f++) {
@@ -3678,7 +4004,7 @@ int ui_overwrite_prompt(const char *filename, off_t src_size, time_t src_mtime, 
 
 	curs_set(0);
 	WINDOW *win = newwin(bh, bw, sy, sx);
-	wbkgd(win, g_ui_theme.win_bg);
+	wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	const char *blbls[4] = { "[ Overwrite ]", "[ All ]", "[ Skip ]", "[ Cancel ]" };
 	int bx0 = (bw - 41 < 2) ? 2 : (bw - 41) / 2;
@@ -3728,7 +4054,7 @@ int ui_replace_prompt(const char *search_str, const char *replace_str, int avoid
 	int bw = (w - 2 < 50) ? (w - 2) : 50, bh = 8, sx = (w - bw) / 2, sy = h - bh - 2;
 	if (avoid_y >= sy - 1 && avoid_y <= sy + bh) sy = 2;
 	if (sy < 1) sy = 1;
-	WINDOW *win = newwin(bh, bw, sy, sx); wbkgd(win, g_ui_theme.win_bg);
+	WINDOW *win = newwin(bh, bw, sy, sx); wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	const char *blbls[4] = { "[ Replace ]", "[ All ]", "[ Skip ]", "[ Cancel ]" };
 	int bx0 = (bw - 39 < 2) ? 2 : (bw - 39) / 2;
@@ -4562,7 +4888,7 @@ int ui_confirm_cancel(const char *title, const char *msg) {
 
 	curs_set(0);
 	WINDOW *win = newwin(box_h, box_w, start_y, start_x);
-	wbkgd(win, g_ui_theme.win_bg);
+	wbkgd(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 
 	const char *btns[3] = { "[ Yes ]", "[ No ]", "[ Cancel ]" };
 	int bx0 = (box_w - 27 < 2) ? 2 : (box_w - 27) / 2;

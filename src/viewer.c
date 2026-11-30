@@ -9,6 +9,8 @@
 #include "ui.h"
 #include "input.h"
 #include "viewer.h"
+#include "kitty_gfx.h"
+extern char g_ed_last_search[128];
 
 typedef struct {
 	unsigned char *data;
@@ -243,6 +245,7 @@ void ui_view_file(const char *filepath) {
 
 	ViewerState vs;
 	memset(&vs, 0, sizeof(vs));
+	snprintf(vs.search_query, sizeof(vs.search_query), "%s", g_ed_last_search);
 	vs.size = (size_t)fsz;
 	vs.wrap_mode = 1;
 
@@ -261,6 +264,11 @@ void ui_view_file(const char *filepath) {
 	for (size_t i = 0; i < vs.size && i < 512; i++) {
 		if (vs.data[i] == 0) { vs.hex_mode = 1; break; }
 	}
+	KittyImageInfo kimg; memset(&kimg, 0, sizeof(kimg));
+	int img_mode = 0, zoom = 1, pan_x = 0, pan_y = 0;
+	if (kitty_gfx_supported() && kitty_gfx_is_image_ext(filepath) && kitty_gfx_prepare(filepath, 0, 0, 0, &kimg)) {
+		img_mode = 1; vs.hex_mode = 0;
+	}
 	viewer_index_lines(&vs);
 	curs_set(0);
 
@@ -277,12 +285,33 @@ void ui_view_file(const char *filepath) {
 
 		bkgd(COLOR_PAIR(1));
 		werase(stdscr);
-		if (vs.hex_mode) viewer_draw_hex(&vs, height, width);
-		else viewer_draw_text(&vs, height, width);
-		viewer_draw_bars(&vs, filepath, height, width);
+		int cw = kimg.width, ch = kimg.height;
+		if (img_mode) {
+			if (zoom > 1 && kimg.width > 0 && kimg.height > 0) {
+				cw = kimg.width / zoom; if (cw < 16) cw = 16;
+				ch = kimg.height / zoom; if (ch < 16) ch = 16;
+				if (pan_x < 0) pan_x = 0;
+				if (pan_y < 0) pan_y = 0;
+				if (pan_x + cw > kimg.width) pan_x = kimg.width - cw;
+				if (pan_y + ch > kimg.height) pan_y = kimg.height - ch;
+			} else { zoom = 1; pan_x = 0; pan_y = 0; }
+			viewer_draw_bars(&vs, filepath, height, width);
+			attrset(COLOR_PAIR(2));
+			mvhline(0, 0, ' ', width);
+			mvprintw(0, 1, "%s [%s %dx%d] Zoom:%dx (+/-:Zoom Arrows:Pan F4:Hex)", filepath, kimg.fmt_label, kimg.width, kimg.height, zoom);
+			attrset(A_NORMAL);
+		} else {
+			if (vs.hex_mode) viewer_draw_hex(&vs, height, width);
+			else viewer_draw_text(&vs, height, width);
+			viewer_draw_bars(&vs, filepath, height, width);
+		}
 		printf("\033[?2026h"); fflush(stdout);
 		wnoutrefresh(stdscr); doupdate();
 		printf("\033[?2026l"); fflush(stdout);
+		if (img_mode) {
+			kitty_gfx_clear();
+			kitty_gfx_draw(&kimg, 1, 0, width, height - 2, pan_x, pan_y, zoom > 1 ? cw : 0, zoom > 1 ? ch : 0);
+		}
 
 		InputEvent ev = input_read();
 		if (ev.action == ACT_MOUSE_WHEEL_UP) { vs.top_line -= 3; if (vs.top_line < 0) vs.top_line = 0; continue; }
@@ -302,7 +331,21 @@ void ui_view_file(const char *filepath) {
 		} else if (ev.action == ACT_F2) {
 			vs.wrap_mode = !vs.wrap_mode;
 			vs.left_col = 0;
+		} else if (img_mode && ev.action == ACT_CHAR && (ev.ch == L'+' || ev.ch == L'=')) {
+			if (zoom < 32) zoom *= 2;
+		} else if (img_mode && ev.action == ACT_CHAR && ev.ch == L'-') {
+			if (zoom > 1) zoom /= 2;
+		} else if (img_mode && ev.action == ACT_CHAR && (ev.ch == L'0' || ev.ch == L'1' || ev.ch == L'*')) {
+			zoom = 1; pan_x = 0; pan_y = 0;
+		} else if (img_mode && (ev.action == ACT_UP || ev.action == ACT_DOWN || ev.action == ACT_LEFT || ev.action == ACT_RIGHT)) {
+			int step_x = (cw > 10) ? (cw / 8) : 10, step_y = (ch > 10) ? (ch / 8) : 10;
+			if (ev.action == ACT_UP) pan_y -= step_y;
+			if (ev.action == ACT_DOWN) pan_y += step_y;
+			if (ev.action == ACT_LEFT) pan_x -= step_x;
+			if (ev.action == ACT_RIGHT) pan_x += step_x;
 		} else if (ev.action == ACT_F4) {
+			if (kimg.valid && img_mode) { kitty_gfx_clear(); img_mode = 0; vs.hex_mode = 1; continue; }
+			if (kimg.valid && !img_mode) { img_mode = 1; vs.hex_mode = 0; continue; }
 			size_t cur_byte = 0;
 			if (!vs.hex_mode && vs.line_offsets && vs.top_line < vs.line_count) cur_byte = vs.line_offsets[vs.top_line];
 			else if (vs.hex_mode) cur_byte = (size_t)vs.top_line * 16;
@@ -319,6 +362,7 @@ void ui_view_file(const char *filepath) {
 			}
 		} else if (ev.action == ACT_F7) {
 			if (ui_input("Search (F7)", "Enter text to find:", vs.search_query, sizeof(vs.search_query))) {
+				snprintf(g_ed_last_search, 128, "%s", vs.search_query);
 				size_t start_off = (!vs.hex_mode && vs.line_offsets && vs.top_line < vs.line_count)
 					? vs.line_offsets[vs.top_line] : (size_t)vs.top_line * 16;
 				if (!viewer_search(&vs, start_off) && !viewer_search(&vs, 0)) {
@@ -326,8 +370,9 @@ void ui_view_file(const char *filepath) {
 					ui_message("Search", "Text not found");
 				}
 			}
-		} else if ((ev.action == ACT_SHIFT_F7 || ev.action == ACT_ENTER) && vs.match_len > 0) {
-			if (!viewer_search(&vs, vs.match_offset + 1)) {
+		} else if ((ev.action == ACT_SHIFT_F7 || (ev.action == ACT_ENTER && vs.match_len > 0)) && vs.search_query[0] != '\0') {
+			size_t next_off = (vs.match_len > 0) ? (vs.match_offset + 1) : ((!vs.hex_mode && vs.line_offsets && vs.top_line < vs.line_count) ? vs.line_offsets[vs.top_line] : (size_t)vs.top_line * 16);
+			if (!viewer_search(&vs, next_off)) {
 				ui_message("Search", "No more matches found");
 			}
 		} else if (ev.action == ACT_UP) {
@@ -352,6 +397,7 @@ void ui_view_file(const char *filepath) {
 		}
 	}
 
+	if (kimg.valid) { kitty_gfx_clear(); kitty_gfx_free(&kimg); }
 	free(vs.line_offsets);
 	free(vs.data);
 	clearok(stdscr, TRUE);
