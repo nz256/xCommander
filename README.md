@@ -64,6 +64,7 @@ make
 | `Insert` / `Shift+Arrows` | Select / deselect files, ranges, or whole words in editor |
 | `Ctrl+Shift+Home` / `End` | Select from cursor to start / end of entire file in editor |
 | `+` / `-` / `*` | Select by mask / Deselect by mask / Invert selection |
+| `Ctrl+Alt+E` / `Ctrl+Alt+N` | Toggle selection of all files matching current file extension / stem name |
 | `Alt+<char>` | Quick search by filename prefix (auto EN/RU layout) |
 | `F1` | Open Help guide with live search filter |
 | `F2` / `F9` | Open User Menu (`~/.config/xcommander/menu`) / Top Configuration Menu |

@@ -1196,7 +1196,7 @@ int ui_dialog_image(const char *title, const char *img_path, int req_fmt, int re
 			werase(win); draw_win_box(win);
 			mvwprintw(win, 0, 2, " %.*s ", box_w - 6, hdr);
 			for (int i = 0; i < count; i++) {
-				wattrset(win, (i == sel) ? (chtype)COLOR_PAIR(2) : (chtype)(g_dialog_warn ? (COLOR_PAIR(17) | A_BOLD) : g_ui_theme.win_bg));
+				wattrset(win, (i == sel) ? (chtype)COLOR_PAIR(2) : (g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg));
 				mvwprintw(win, btn_row, b_x[i], "[ %s ]", btns[i]);
 			}
 			wattrset(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
@@ -1770,14 +1770,14 @@ static int dlg_split_args(const char *line, char argv[16][1024]) {
 	return argc;
 }
 
-static int dlg_parse_img_args(char argv[16][1024], int start, int end, const char **out_path, int *fmt, int *w, int *h, const char *btns[12], int *bcnt) {
+static int dlg_parse_img_args(char (*argv)[1024], int start, int end, const char **out_path, int *fmt, int *w, int *h, const char *btns[12], int *bcnt) {
 	*out_path = NULL; *fmt = 0; *w = 0; *h = 0; *bcnt = 0;
 	for (int i = start; i < end; i++) {
 		const char *a = argv[i];
 		if (!*out_path) { *out_path = a; continue; }
 		if (strcasecmp(a, "rgb") == 0) { *fmt = 24; continue; }
 		if (strcasecmp(a, "rgba") == 0) { *fmt = 32; continue; }
-		char *x = strpbrk(a, "xX");
+		const char *x = strpbrk(a, "xX");
 		if (x && x > a && isdigit((unsigned char)a[0]) && isdigit((unsigned char)x[1])) {
 			char *e = NULL; long vw = strtol(a, &e, 10);
 			if (e == x) { long vh = strtol(x + 1, &e, 10); if (*e == '\0' && vw > 0 && vh > 0) { *w = (int)vw; *h = (int)vh; continue; } }
@@ -2775,6 +2775,7 @@ void ui_help(void) {
 		"  Alt+BkSp / Sh+BkSp Step Back / Forward through visited folder history",
 		"  Alt+Shift+Home/End Select range from cursor to start / end of panel",
 		"  + / - / *          Select by mask / Deselect by mask / Invert selection",
+		"  Ctrl+Alt+E / N     Toggle select all files with current extension / stem name",
 		"  Alt+<char>         Quick search by prefix (auto EN/RU layout)",
 		"                     Continue typing without Alt; Esc to cancel",
 		"",
@@ -2783,10 +2784,11 @@ void ui_help(void) {
 		"  F2 / F9            Open User Menu / Top Menu (Compare Dirs, File Assoc, Sort)",
 		"  File Associations  ~/.config/xcommander/assoc (Enter / F3 / F4 rules; F9->Commands)",
 		"  Ctrl+I             Toggle Info Panel (dir size, Git branch, perms, disk)",
-		"  F3                 View file (Text/Hex) or calculate folder(s) size",
+		"  F3                 View file (Text/Hex, Kitty PNG/JPG/WebP/RGB/RGBA) or dir size",
+		"                       Image F3: +/-/0 Zoom, Arrows Pan, F4 Toggle Hex",
 		"  F4                 Built-in TUI Editor (F1 help; Ctrl+. / Ctrl+M macros)",
 		"  Shift+F4           Create new file in Editor (Down / [v]: history & dir files)",
-		"  F5 / F6            Copy / Move or rename (with progress bar & Esc cancel)",
+		"  F5 / F6            Copy / Move or rename (masks test.*, *.bak & progress bar)",
 		"  Shift+F5 / F6      Copy / Rename in-place (Down / [v]: subdirs & history)",
 		"  Alt+F6             Make symbolic (ln -s) or hard (ln) link",
 		"  F7 / F8 / Sh+F8    MkDir / Trash / Permanent Delete (with progress bar)",

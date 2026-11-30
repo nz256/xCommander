@@ -1501,6 +1501,37 @@ int main(int argc, char **argv) {
 			else { print_term_prompt(cmd_wbuf); }
 			continue;
 		}
+		if (!terminal_mode && (ev.action == ACT_CTRL_ALT_E || ev.action == ACT_CTRL_ALT_N) && active_panel && active_panel->count > 0) {
+			const char *cur = active_panel->files[active_panel->selected].name;
+			if (strcmp(cur, "..") != 0) {
+				const char *cdot = strrchr(cur, '.');
+				int has_ext = (cdot && cdot != cur);
+				size_t stem_len = has_ext ? (size_t)(cdot - cur) : strlen(cur);
+				int all_sel = 1, matched = 0;
+				for (int pass = 0; pass < 2; pass++) {
+					for (int i = 0; i < active_panel->count; i++) {
+						const char *nm = active_panel->files[i].name;
+						if (strcmp(nm, "..") == 0) continue;
+						const char *dot = strrchr(nm, '.');
+						int ok = 0;
+						if (ev.action == ACT_CTRL_ALT_E) {
+							if (has_ext) ok = (dot && dot != nm && strcasecmp(dot, cdot) == 0);
+							else ok = (!dot || dot == nm);
+						} else {
+							size_t sl = (dot && dot != nm) ? (size_t)(dot - nm) : strlen(nm);
+							ok = (sl == stem_len && strncasecmp(nm, cur, stem_len) == 0);
+						}
+						if (ok) {
+							if (pass == 0) { matched++; if (!active_panel->files[i].is_selected) all_sel = 0; }
+							else active_panel->files[i].is_selected = all_sel ? 0 : 1;
+						}
+					}
+					if (pass == 0 && matched == 0) break;
+				}
+				draw_screen(); sync_refresh();
+			}
+			continue;
+		}
 		if (!terminal_mode && iswprint(ev.ch) &&
 		    (ev.action == ACT_ALT_CHAR || (quick_search_active && ev.action == ACT_CHAR))) {
 			if (quick_search_active && wsearch_len == 1 && towlower(wsearch[0]) == towlower(ev.ch)) {

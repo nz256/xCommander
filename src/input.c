@@ -162,6 +162,10 @@ static KeyAction map_modified_code(int code, int mod) {
 		if (has_shift) return ACT_SHIFT_F4;
 		return ACT_F4;
 	}
+	if (has_alt && has_ctrl) {
+		if (code == 'e' || code == 'E') return ACT_CTRL_ALT_E;
+		if (code == 'n' || code == 'N') return ACT_CTRL_ALT_N;
+	}
 	if (has_alt && !has_ctrl && code >= 32) {
 		g_mod_ch = (wchar_t)code;
 		return ACT_ALT_CHAR;
@@ -460,7 +464,9 @@ InputEvent input_read(void) {
 				ev.action = parse_csi(seq); if (ev.action == ACT_ALT_CHAR || ev.action == ACT_CTRL_CHAR || ev.action == ACT_CHAR) ev.ch = g_mod_ch;
 				return ev;
 			}
-		} else if (b2 == 127 || b2 == 8) { ev.action = ACT_ALT_BACKSPACE; return ev; }
+		} else if (b2 == 5) { ev.action = ACT_CTRL_ALT_E; return ev; }
+		else if (b2 == 14) { ev.action = ACT_CTRL_ALT_N; return ev; }
+		else if (b2 == 127 || b2 == 8) { ev.action = ACT_ALT_BACKSPACE; return ev; }
 			if (b2 == 'O') {
 			if (wait_byte(10)) {
 				unsigned char b3 = 0;
