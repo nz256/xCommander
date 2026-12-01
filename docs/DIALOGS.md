@@ -168,4 +168,4 @@ res = subprocess.run(
 )
 print(res.stdout.strip())  # OK:Save or CANCEL
 ```
-Supported commands via socket / `xc -S`: any dialog (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`, `script.dialog`) as well as panel commands (`cd <path>`, `reload`, `view <file>`, `edit <file>`, `ping`) and non-blocking top-right status toast notifications: `status [sec] [info|ok|warn|err|pair=N] Text...` (`0` = persistent, empty `status` = dismiss).
+Supported commands via socket / `xc -S`: any dialog (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`, `script.dialog`) as well as panel & `TmpPanel` commands (`cd <path>`, `reload`, `view <file>`, `edit <file>`, `tmp_save <file.lst>`, `tmp_load <file.lst>`, `tmp_add <path|file.lst>`, `tmp_clear`, `ping`) and non-blocking top-right status toast notifications: `status [sec] [info|ok|warn|err|pair=N] Text...` (`0` = persistent, empty `status` = dismiss).

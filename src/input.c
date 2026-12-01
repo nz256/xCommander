@@ -236,7 +236,7 @@ static KeyAction parse_csi(const char *seq) {
 			if (f_idx == 1) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F1 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F1 : ACT_F1);
 			if (f_idx == 2) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F2 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F2 : ACT_F2);
 			if (f_idx == 8) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F8 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F8 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F8 : ACT_F8));
-			if (f_idx == 3) return (mod == 5) ? ACT_CTRL_F3 : ACT_F3;
+			if (f_idx == 3) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F3 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F3 : ACT_F3);
 			if (f_idx == 4) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F4 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F4 : ACT_F4);
 			if (f_idx == 5) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F5 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F5 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F5 : ACT_F5));
 			if (f_idx == 6) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F6 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F6 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F6 : ACT_F6));
@@ -296,7 +296,7 @@ static KeyAction parse_csi(const char *seq) {
 	if (final == 'F') { if (mod == 2) return ACT_SHIFT_END; if (mod == 4) return ACT_ALT_SHIFT_END; if (mod == 5) return ACT_CTRL_END; if (mod == 6) return ACT_CTRL_SHIFT_END; return ACT_END; }
 	if (final == 'P') return ((mod == 3) || g_mod_alt) ? ACT_ALT_F1 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F1 : ACT_F1);
 	if (final == 'Q') return ((mod == 3) || g_mod_alt) ? ACT_ALT_F2 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F2 : ACT_F2);
-	if (final == 'R') return ACT_F3;
+	if (final == 'R') return ((mod == 3) || g_mod_alt) ? ACT_ALT_F3 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F3 : ACT_F3);
 	if (final == 'S') return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F4 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F4 : ACT_F4);
 
 	if (final == '~') {
@@ -308,7 +308,7 @@ static KeyAction parse_csi(const char *seq) {
 		if (p1 == 6) return (mod == 5) ? ACT_CTRL_PGDN : ACT_PGDN;
 		if (p1 == 11) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F1 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F1 : ACT_F1);
 		if (p1 == 12) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F2 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F2 : ACT_F2);
-		if (p1 == 13) return (mod == 5) ? ACT_CTRL_F3 : ACT_F3;
+		if (p1 == 13) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F3 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F3 : ACT_F3);
 		if (p1 == 14) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F4 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F4 : ACT_F4);
 		if (p1 == 15) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F5 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F5 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F5 : ACT_F5));
 		if (p1 == 17) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F6 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F6 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F6 : ACT_F6));
@@ -488,7 +488,7 @@ InputEvent input_read(void) {
 					else if (b3 == 'D') ev.action = ACT_LEFT;
 					else if (b3 == 'P') ev.action = g_mod_alt ? ACT_ALT_F1 : (g_mod_shift ? ACT_SHIFT_F1 : ACT_F1);
 					else if (b3 == 'Q') ev.action = ACT_F2;
-					else if (b3 == 'R') ev.action = ACT_F3;
+					else if (b3 == 'R') ev.action = g_mod_alt ? ACT_ALT_F3 : ACT_F3;
 					else if (b3 == 'S') ev.action = ACT_F4;
 					else if (b3 == 'H') ev.action = ACT_HOME;
 					else if (b3 == 'F') ev.action = ACT_END;

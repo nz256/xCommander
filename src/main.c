@@ -520,6 +520,7 @@ static KeyAction handle_mouse_event(InputEvent ev) {
 		if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
 			if (idx == 0) return ACT_ALT_F1;
 			if (idx == 1) return ACT_ALT_F2;
+			if (idx == 2) return ACT_ALT_F3;
 			if (idx == 4) return ACT_SHIFT_F1;
 			if (idx == 6) return ACT_ALT_F7;
 			if (idx == 7) return ACT_ALT_F8;
@@ -530,6 +531,7 @@ static KeyAction handle_mouse_event(InputEvent ev) {
 			return ACT_NONE;
 		} else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
 			if (idx == 0) return ACT_SHIFT_F1;
+			if (idx == 1) return ACT_SHIFT_F2;
 			if (idx == 3) return ACT_SHIFT_F4;
 			if (idx == 4) return ACT_SHIFT_F5;
 			if (idx == 5) return ACT_SHIFT_F6;
@@ -934,7 +936,29 @@ static void ctrl_sock_handle(void) {
 		char *cmd = buf;
 		while (*cmd == ' ' || *cmd == '\t') cmd++;
 		char resp[2048] = "OK\n";
-		if (strcmp(cmd, "status") == 0 || strncmp(cmd, "status ", 7) == 0) {
+		if (strncmp(cmd, "tmp_save ", 9) == 0) {
+			const char *p = cmd + 9; while (*p == ' ' || *p == '\t') p++;
+			int n = temp_panel_save_list(p);
+			snprintf(resp, sizeof(resp), (n >= 0) ? "OK:%d\n" : "ERR\n", n);
+		} else if (strncmp(cmd, "tmp_load ", 9) == 0) {
+			const char *p = cmd + 9; while (*p == ' ' || *p == '\t') p++;
+			int n = temp_panel_load_list(p, 0);
+			if (n >= 0 && active_panel) temp_panel_open(active_panel);
+			snprintf(resp, sizeof(resp), (n >= 0) ? "OK:%d\n" : "ERR\n", n);
+		} else if (strncmp(cmd, "tmp_add ", 8) == 0) {
+			const char *p = cmd + 8; while (*p == ' ' || *p == '\t') p++;
+			char path_buf[MAX_PATH];
+			snprintf(path_buf, sizeof(path_buf), "%s", p);
+			size_t pl = strlen(path_buf);
+			while (pl > 1 && path_buf[pl - 1] == '/') path_buf[--pl] = '\0';
+			int n = (pl >= 4 && strcasecmp(path_buf + pl - 4, ".lst") == 0) ? temp_panel_load_list(path_buf, 1) : temp_panel_add(path_buf);
+			if (n > 0 && active_panel) temp_panel_open(active_panel);
+			snprintf(resp, sizeof(resp), (n >= 0) ? "OK:%d\n" : "ERR\n", n);
+		} else if (strcmp(cmd, "tmp_clear") == 0) {
+			temp_panel_clear();
+			if (active_panel && active_panel->is_temp) temp_panel_open(active_panel);
+			snprintf(resp, sizeof(resp), "OK\n");
+		} else if (strcmp(cmd, "status") == 0 || strncmp(cmd, "status ", 7) == 0) {
 			const char *p = (cmd[6] == '\0') ? "" : (cmd + 7);
 			int ttl = 4, pair = 2;
 			for (int step = 0; step < 2; step++) {
@@ -1014,8 +1038,12 @@ static int xc_sock_try(const char *sock_path, const char *cmd, char *out, size_t
 }
 
 static int run_send_client(const char *cmd) {
-	char resp[4096] = {0};
 	const char *env_s = getenv("XC_SOCK");
+	if (env_s && env_s && isatty(STDOUT_FILENO)) {
+		if (fork() > 0) _exit(0);
+		setsid();
+	}
+	char resp[4096] = {0};
 	if (env_s && xc_sock_try(env_s, cmd, resp, sizeof(resp)) == 0) goto done;
 	if (xc_sock_try("/tmp/xc_latest.sock", cmd, resp, sizeof(resp)) == 0) goto done;
 
@@ -1816,7 +1844,52 @@ int main(int argc, char **argv) {
 		else if (ev.action == ACT_F1) ui_help();
 		else if (ev.action == ACT_ALT_F1) { quick_search_reset(); ui_drive_menu(&left_panel, 0); }
 		else if (ev.action == ACT_F2) ui_user_menu();
+		else if (ev.action == ACT_SHIFT_F2) {
+			Panel *other = (active_panel == &left_panel) ? &right_panel : &left_panel;
+			const char *base_dir = (!other->is_temp && other->archive_file[0] == '\0') ? other->current_path : active_panel->current_path;
+			char lpath[MAX_PATH];
+			if (strcmp(base_dir, "/") == 0) snprintf(lpath, sizeof(lpath), "/tmppanel.lst");
+			else snprintf(lpath, sizeof(lpath), "%s/tmppanel.lst", base_dir);
+			if (ui_input("Save TmpPanel List", "Save file list (.lst) to:", lpath, sizeof(lpath)) && lpath[0] != '\0') {
+				int n = temp_panel_save_list(lpath);
+				if (n >= 0) {
+					reload_panels_keep_cursor();
+					char smsg[128]; snprintf(smsg, sizeof(smsg), "Saved %d item(s)", n);
+					ui_set_status_toast(smsg, 3, 12);
+				} else ui_message("Error", "Failed to save list file");
+			}
+		}
 		else if (ev.action == ACT_ALT_F2) { quick_search_reset(); ui_drive_menu(&right_panel, 1); }
+		else if (ev.action == ACT_ALT_F3 && active_panel->count > 0 && active_panel->archive_file[0] == '\0') {
+			FileEntry *cur = &active_panel->files[active_panel->selected];
+			Panel *other = (active_panel == &left_panel) ? &right_panel : &left_panel;
+			char target[MAX_PATH * 2] = "";
+			panel_entry_full_path(active_panel, active_panel->selected, target, sizeof(target));
+			if (target[0] != '\0') {
+				other->is_temp = 0;
+				other->archive_file[0] = '\0';
+				other->archive_dir[0] = '\0';
+				other->parent_name[0] = '\0';
+				if (cur->is_dir) {
+					char rpath[MAX_PATH];
+					if (realpath(target, rpath)) snprintf(other->current_path, MAX_PATH, "%s", rpath);
+					else snprintf(other->current_path, MAX_PATH, "%s", target);
+					load_directory(other);
+				} else {
+					char dir_buf[MAX_PATH];
+					snprintf(dir_buf, sizeof(dir_buf), "%s", target);
+					char *sl = strrchr(dir_buf, '/');
+					if (sl) {
+						const char *bn = sl + 1;
+						if (sl == dir_buf) strcpy(dir_buf, "/");
+						else *sl = '\0';
+						snprintf(other->parent_name, MAX_FILENAME, "%s", bn);
+						snprintf(other->current_path, MAX_PATH, "%s", dir_buf);
+						load_directory(other);
+					}
+				}
+			}
+		}
 		else if (ev.action == ACT_F3 && active_panel->count > 0) {
 			FileEntry *cur = &active_panel->files[active_panel->selected];
 			if (cur->is_dir) {
@@ -2082,6 +2155,14 @@ int main(int argc, char **argv) {
 		else if (ev.action == ACT_ENTER && active_panel->count > 0) {
 			FileEntry *cur = &active_panel->files[active_panel->selected];
 			if (cur->is_dir) { quick_search_reset(); change_directory(active_panel, cur->name); }
+			else if (!active_panel->is_temp && !active_panel->archive_file[0] && !(cur->mode & (S_IXUSR|S_IXGRP|S_IXOTH)) &&
+			         strlen(cur->name) >= 4 && strcasecmp(cur->name + strlen(cur->name) - 4, ".lst") == 0) {
+				quick_search_reset();
+				char lp[MAX_PATH * 2];
+				if (strcmp(active_panel->current_path, "/") == 0) snprintf(lp, sizeof(lp), "/%s", cur->name);
+				else snprintf(lp, sizeof(lp), "%s/%s", active_panel->current_path, cur->name);
+				if (temp_panel_load_list(lp, 0) >= 0) temp_panel_open(active_panel);
+			}
 			else if (!active_panel->archive_file[0] && archive_is_supported(cur->name) && !(cur->mode & (S_IXUSR|S_IXGRP|S_IXOTH))) {
 				quick_search_reset();
 				char ap[MAX_PATH * 2];

@@ -166,6 +166,40 @@ void temp_panel_clear(void) {
 	g_temp_count = 0;
 }
 
+int temp_panel_save_list(const char *list_path) {
+	if (!list_path || !list_path[0]) return -1;
+	FILE *fp = fopen(list_path, "w");
+	if (!fp) return -1;
+	int saved = 0;
+	for (int i = 0; i < g_temp_count; i++) {
+		if (g_temp_paths[i][0]) {
+			fprintf(fp, "%s\n", g_temp_paths[i]);
+			saved++;
+		}
+	}
+	fclose(fp);
+	return saved;
+}
+
+int temp_panel_load_list(const char *list_path, int append) {
+	if (!list_path || !list_path[0]) return -1;
+	FILE *fp = fopen(list_path, "r");
+	if (!fp) return -1;
+	if (!append) temp_panel_clear();
+	char line[MAX_PATH + 16];
+	int added = 0;
+	while (fgets(line, sizeof(line), fp)) {
+		size_t len = strlen(line);
+		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+		char *p = line;
+		while (*p == ' ' || *p == '\t') p++;
+		if (!*p || *p == '#') continue;
+		if (access(p, F_OK) == 0 && temp_panel_add(p)) added++;
+	}
+	fclose(fp);
+	return added;
+}
+
 int temp_panel_remove_selected(Panel *p) {
 	if (!p || !p->is_temp || p->count == 0) return 0;
 	int marked = panel_marked_count(p);

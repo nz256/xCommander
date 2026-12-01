@@ -168,4 +168,4 @@ res = subprocess.run(
 )
 print(res.stdout.strip())  # OK:Сохранить или CANCEL
 ```
-Поддерживаемые команды через сокет / `xc -S`: любые диалоги (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`, `script.dialog`), а также команды панелей (`cd <путь>`, `reload`, `view <файл>`, `edit <файл>`, `ping`) и неблокирующую плашку уведомлений в правом верхнем углу: `status [сек] [info|ok|warn|err|pair=N] Текст...` (`0` — не скрывать автоматически, пустой `status` — убрать плашку).
+Поддерживаемые команды через сокет / `xc -S`: любые диалоги (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`, `script.dialog`), а также команды панелей и `TmpPanel` (`cd <путь>`, `reload`, `view <файл>`, `edit <файл>`, `tmp_save <файл.lst>`, `tmp_load <файл.lst>`, `tmp_add <путь|файл.lst>`, `tmp_clear`, `ping`) и неблокирующую плашку уведомлений в правом верхнем углу: `status [сек] [info|ok|warn|err|pair=N] Текст...` (`0` — не скрывать автоматически, пустой `status` — убрать плашку).

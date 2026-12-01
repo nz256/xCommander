@@ -13,6 +13,8 @@ void panel_invert_selection(Panel *p);
 void temp_panel_open(Panel *p);
 int temp_panel_add(const char *full_path);
 void temp_panel_clear(void);
+int temp_panel_save_list(const char *list_path);
+int temp_panel_load_list(const char *list_path, int append);
 int temp_panel_remove_selected(Panel *p);
 void panel_entry_full_path(const Panel *p, int index, char *out, size_t sz);
 

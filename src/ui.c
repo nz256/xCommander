@@ -335,7 +335,7 @@ void draw_fkey_bar(int y, int width) {
 	if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
 		labels[0] = "Left";
 		labels[1] = "Right";
-		labels[2] = "";
+		labels[2] = "ToOth";
 		labels[3] = "";
 		labels[4] = "Pack";
 		labels[5] = "Link";
@@ -347,7 +347,7 @@ void draw_fkey_bar(int y, int width) {
 		labels[11] = "Color";
 	} else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
 		labels[0] = "Pack";
-		labels[1] = "";
+		labels[1] = "TmpSav";
 		labels[2] = "";
 		labels[3] = "Create";
 		labels[4] = "";
@@ -2821,6 +2821,8 @@ void ui_help(void) {
 		"  Ctrl+R             Force reload both panels (auto-updates via inotify)",
 		"  Ctrl+F3..F6        Sort active panel: Name, Ext, Time, Size (repeat: rev)",
 		"  Alt+F1 / Alt+F2    Change drive / bookmarks / TmpPanel (0) menu",
+		"  Alt+F3             Open folder or locate file in opposite panel",
+		"  Shift+F2 / .lst    Save TmpPanel list (.lst) / Enter .lst to load",
 		"                       Ins / + : Bookmark current dir with custom hotkey",
 		"                       F8 / Del: Remove bookmark or safe-unmount USB",
 		"  Insert / Shift+Arr Mark or unmark files & ranges (incl. Shift+Left/Right)",

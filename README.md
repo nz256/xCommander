@@ -12,7 +12,7 @@ A fast, lightweight dual-pane terminal file manager for Linux inspired by FAR Ma
 - **FAR-Style Info Panel (`Ctrl+I`)**: Displays target path, type/symlink/Git branch, unlimited recursive folder size & item count (with live `Scanning the folder` progress popup and `Esc` interrupt), permissions, owner, timestamps, and filesystem mount/free space stats.
 - **Dual-Pane Navigation & Real-Time Updates**: Instant directory browsing with `inotify` auto-refresh, custom sorting (`Ctrl+F3`..`Ctrl+F6` with left-aligned header indicator), drive/bookmark menus (`Alt+F1` / `Alt+F2`) with USB safe-unmount, and toggleable 32-color auto file colorization by extension (`Alt+F12`).
 - **File Search by Mask & Content (`Alt+F7`)**: Fast recursive search supporting multi-masks (`*.c;*.h`), case-sensitive/insensitive text search with line numbers, shared search query sync into `F3`/`F4` (`F7`/`Shift+F7`), and instant actions (`Enter` Go to, `F3` View, `F4` Edit at matched line, `Ctrl+J` Insert path).
-- **FAR-Style Temporary Panel (`TmpPanel`)**: Virtual collector panel (`Alt+F1` / `Alt+F2` -> `0`, or `[ Panel ]` from `Alt+F7` search results) holding references to scattered files/folders across directories; add via `F5`, remove via `F8`, jump to real location via `Ctrl+PgUp`.
+- **FAR-Style Temporary Panel (`TmpPanel`)**: Virtual collector panel (`Alt+F1` / `Alt+F2` -> `0`, or `[ Panel ]` from `Alt+F7` search results) holding references to scattered files/folders across directories; add via `F5`, remove via `F8`, save list via `Shift+F2` (`.lst`), load by pressing `Enter` on `.lst`, or locate in opposite panel via `Alt+F3` / `Ctrl+PgUp`.
 - **Virtual Archive VFS**: Enter archives seamlessly (`Enter` or `Ctrl+PgDn` on `.zip`, `.jar`, `.apk`, `.whl`, `.epub`, `.docx`, `.tar`, `.tgz`, `.tar.gz`, `.tar.xz`, `.tar.bz2`, `.tar.zst`, `.7z`, `.rar`), view (`F3`), edit with auto-update (`F4`), extract (`F5`), delete inside archives (`F8`), and pack files (`Shift+F1` / `Alt+F5`).
 - **Built-in Viewer (with Kitty Graphics) & IDE-like TUI Editor**: Text/Hex file viewer (`F3`, plus native **Kitty** rendering for `PNG`, `JPG`/`WebP`, and raw `RGB`/`RGBA`/`.ppm`/`.pam` rasters with `+`/`-`/`0` zoom, panning, and `F4` Hex toggle) and full-featured TUI editor (`F4` / `Shift+F4`) with syntax highlighting, `Save As` (`Shift+F2`), cursor position memory per file, line/block duplication (`Ctrl+Shift+D`), moving lines up/down (`Ctrl+Shift+Up/Down`), line/block commenting (`Ctrl+/`), smart auto-indent (`Enter`) & block indent (`Tab` / `Shift+Tab`), full-line copy/cut without selection (`Ctrl+C` / `Ctrl+X`), and FAR-style persistent keyboard macros (`Ctrl+.` to record/stop & assign any hotkey, `Ctrl+M` to view/run/delete).
 - **4 Persistent History Journals & Dynamic 12-Key F-Bar**:
@@ -61,6 +61,8 @@ make
 | `Ctrl+R` | Force reload both panels |
 | `Ctrl+F3`..`Ctrl+F6` | Sort active panel by Name, Extension, Time, Size (repeat to reverse) |
 | `Alt+F1` / `Alt+F2` | Drive, bookmarks & `TmpPanel` (`0`) menu (`Ins`/`+` add, `F8`/`Del` remove/unmount) |
+| `Alt+F3` | Open folder or locate file in opposite panel |
+| `Shift+F2` | Save `TmpPanel` file list (`.lst`); press `Enter` on any `.lst` to load |
 | `Insert` / `Shift+Arrows` | Select / deselect files, ranges, or whole words in editor |
 | `Ctrl+Shift+Home` / `End` | Select from cursor to start / end of entire file in editor |
 | `+` / `-` / `*` | Select by mask / Deselect by mask / Invert selection |
