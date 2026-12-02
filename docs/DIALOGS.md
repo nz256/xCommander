@@ -171,3 +171,5 @@ print(res.stdout.strip())  # OK:Save or CANCEL
 Supported commands via socket / `xc -S`: any dialog (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`, `script.dialog`) as well as panel & `TmpPanel` commands (`cd <path>`, `reload`, `view <file>`, `edit <file>`, `tmp_save <file.lst>`, `tmp_load <file.lst>`, `tmp_add <path|file.lst>`, `tmp_clear`, `ping`) and non-blocking top-right status toast notifications: `status [sec] [info|ok|warn|err|pair=N] Text...` (`0` = persistent, empty `status` = dismiss).
 
 > **Note (`F3` Viewer):** Large `JPEG`/`WebP` files use fast DCT pre-scaling to terminal pixel dimensions (`TIOCGWINSZ`) and exact cell aspect-ratio centering.
+
+> **Note (Android MTP in `Alt+F1` / `Alt+F2`):** Connected MTP phones are detected with zero delay via `/sys/bus/usb/devices` and `/run/user/$UID/gvfs`, mounted on demand via `gio mount` (releasing KDE `kiod6` if busy), and unmounted via `F8`/`Del`.

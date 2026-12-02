@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <sys/wait.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -689,12 +690,33 @@ static void run_command_to_editor(const char *cmd) {
 		if (chdir(active_panel->current_path) == 0) chd = 1;
 	}
 	int rc = system(sh_cmd);
-	(void)rc;
 	if (chd && old_cwd[0]) { int r2 = chdir(old_cwd); (void)r2; }
 
-	int end_ln = 1, end_cl = 1;
-	ui_edit_file_ex(tmp_out, 1, 1, &end_ln, &end_cl);
-	unlink(tmp_out);
+	struct stat st_out;
+	int is_empty = (stat(tmp_out, &st_out) != 0 || st_out.st_size == 0);
+	if (is_empty) {
+		unlink(tmp_out);
+		char smsg[128];
+		int spair = 2;
+		if (rc != -1 && WIFSIGNALED(rc)) {
+			snprintf(smsg, sizeof(smsg), "Killed by signal %d (no output)", WTERMSIG(rc));
+			spair = 17;
+		} else if (rc != -1 && WIFEXITED(rc) && WEXITSTATUS(rc) != 0) {
+			int code = WEXITSTATUS(rc);
+			if (code > 128 && code < 160)
+				snprintf(smsg, sizeof(smsg), "Exit %d / signal %d (no output)", code, code - 128);
+			else
+				snprintf(smsg, sizeof(smsg), "Exit code %d (no output)", code);
+			spair = 17;
+		} else {
+			snprintf(smsg, sizeof(smsg), "Done (no output)");
+		}
+		ui_set_status_toast(smsg, 4, spair);
+	} else {
+		int end_ln = 1, end_cl = 1;
+		ui_edit_file_ex(tmp_out, 1, 1, &end_ln, &end_cl);
+		unlink(tmp_out);
+	}
 
 	if (was_term) {
 		endwin();

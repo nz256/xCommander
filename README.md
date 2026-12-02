@@ -10,7 +10,7 @@ A fast, lightweight dual-pane terminal file manager for Linux inspired by FAR Ma
 
 - **Dynamic Panels & Built-in `sudo` Privilege Elevation**: Unlimited directory size via dynamic `malloc`/`realloc` panels, plus an automatic red password prompt (`Operation requires privileges elevation`) with session caching on `EACCES`/`EPERM` when saving in the editor (`F4` -> `F2`), copying/moving (`F5`/`F6`), creating folders (`F7`), deleting (`F8`/`Shift+F8`), making links (`Alt+F6`), or changing attributes (`Ctrl+A`).
 - **FAR-Style Info Panel (`Ctrl+I`)**: Displays target path, type/symlink/Git branch, unlimited recursive folder size & item count (with live `Scanning the folder` progress popup and `Esc` interrupt), permissions, owner, timestamps, and filesystem mount/free space stats.
-- **Dual-Pane Navigation & Real-Time Updates**: Instant directory browsing with `inotify` auto-refresh, custom sorting (`Ctrl+F3`..`Ctrl+F6` with left-aligned header indicator), drive/bookmark menus (`Alt+F1` / `Alt+F2`) with USB safe-unmount, and toggleable 32-color auto file colorization by extension (`Alt+F12`).
+- **Dual-Pane Navigation & Real-Time Updates**: Instant directory browsing with `inotify` auto-refresh, custom sorting (`Ctrl+F3`..`Ctrl+F6` with left-aligned header indicator), drive/bookmark menus (`Alt+F1` / `Alt+F2`) with USB safe-unmount & instant Android MTP auto-detection/mounting via `gio mount`, and toggleable 32-color auto file colorization by extension (`Alt+F12`).
 - **File Search by Mask & Content (`Alt+F7`)**: Fast recursive search supporting multi-masks (`*.c;*.h`), case-sensitive/insensitive text search with line numbers, shared search query sync into `F3`/`F4` (`F7`/`Shift+F7`), and instant actions (`Enter` Go to, `F3` View, `F4` Edit at matched line, `Ctrl+J` Insert path).
 - **FAR-Style Temporary Panel (`TmpPanel`)**: Virtual collector panel (`Alt+F1` / `Alt+F2` -> `0`, or `[ Panel ]` from `Alt+F7` search results) holding references to scattered files/folders across directories; add via `F5`, remove via `F8`, save list via `Shift+F2` (`.lst`), load by pressing `Enter` on `.lst`, or locate in opposite panel via `Alt+F3` / `Ctrl+PgUp`.
 - **Virtual Archive VFS**: Enter archives seamlessly (`Enter` or `Ctrl+PgDn` on `.zip`, `.jar`, `.apk`, `.whl`, `.epub`, `.docx`, `.tar`, `.tgz`, `.tar.gz`, `.tar.xz`, `.tar.bz2`, `.tar.zst`, `.7z`, `.rar`), view (`F3`), edit with auto-update (`F4`), extract (`F5`), delete inside archives (`F8`), and pack files (`Shift+F1` / `Alt+F5`).
@@ -60,7 +60,7 @@ make
 | `Ctrl+U` | Swap left and right panels with cursor |
 | `Ctrl+R` | Force reload both panels |
 | `Ctrl+F3`..`Ctrl+F6` | Sort active panel by Name, Extension, Time, Size (repeat to reverse) |
-| `Alt+F1` / `Alt+F2` | Drive, bookmarks & `TmpPanel` (`0`) menu (`Ins`/`+` add, `F8`/`Del` remove/unmount) |
+| `Alt+F1` / `Alt+F2` | Drive, bookmarks, Android MTP & `TmpPanel` (`0`) menu (`Ins`/`+` add, `F8`/`Del` remove/unmount) |
 | `Alt+F3` | Open folder or locate file in opposite panel |
 | `Shift+F2` | Save `TmpPanel` file list (`.lst`); press `Enter` on any `.lst` to load |
 | `Insert` / `Shift+Arrows` | Select / deselect files, ranges, or whole words in editor |

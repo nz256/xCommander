@@ -2824,7 +2824,7 @@ void ui_help(void) {
 		"  Alt+F3             Open folder or locate file in opposite panel",
 		"  Shift+F2 / .lst    Save TmpPanel list (.lst) / Enter .lst to load",
 		"                       Ins / + : Bookmark current dir with custom hotkey",
-		"                       F8 / Del: Remove bookmark or safe-unmount USB",
+		"                       F8 / Del: Remove bookmark or safe-unmount USB / Android MTP",
 		"  Insert / Shift+Arr Mark or unmark files & ranges (incl. Shift+Left/Right)",
 		"  Alt+F10 / Ctrl+D   Folder History (512 steps; Go / Other / Insert)",
 		"  Hold Alt / Ctrl    Dynamic 12-key F-bar (Alt: 8CmdH 9FileH 10DirH 11ScrH)",
@@ -3645,6 +3645,81 @@ void ui_drive_menu(Panel *target_panel, int is_right) {
 			fclose(mf);
 		}
 
+		{
+			char gvfs_dir[256];
+			snprintf(gvfs_dir, sizeof(gvfs_dir), "/run/user/%d/gvfs", (int)getuid());
+			int mtp_mounted = 0;
+			DIR *gd = opendir(gvfs_dir);
+			if (gd) {
+				struct dirent *de;
+				while ((de = readdir(gd)) != NULL && count < 34) {
+					if (strncmp(de->d_name, "mtp:", 4) == 0) {
+						snprintf(paths[count], MAX_PATH, "%s/%s", gvfs_dir, de->d_name);
+						snprintf(devs[count], sizeof(devs[0]), "%s", paths[count]);
+						custom_hk[count] = '\0';
+						item_type[count] = 4;
+						const char *hn = strstr(de->d_name, "host=");
+						hn = hn ? (hn + 5) : de->d_name;
+						snprintf(labels[count], sizeof(labels[0]), "%.40s (MTP)", hn);
+						count++; mtp_mounted = 1;
+					}
+				}
+				closedir(gd);
+			}
+			if (!mtp_mounted) {
+				DIR *ud = opendir("/sys/bus/usb/devices");
+				if (ud) {
+					struct dirent *ue;
+					while ((ue = readdir(ud)) != NULL && count < 34) {
+						if (ue->d_name[0] == '.' || strchr(ue->d_name, ':')) continue;
+						char p_bus[320], p_dev[320], p_prod[320], p_if[320];
+						snprintf(p_bus, sizeof(p_bus), "/sys/bus/usb/devices/%s/busnum", ue->d_name);
+						snprintf(p_dev, sizeof(p_dev), "/sys/bus/usb/devices/%s/devnum", ue->d_name);
+						FILE *fb = fopen(p_bus, "r"), *fdn = fopen(p_dev, "r");
+						int bnum = 0, dnum = 0;
+						if (fb) { if (fscanf(fb, "%d", &bnum) != 1) bnum = 0; fclose(fb); }
+						if (fdn) { if (fscanf(fdn, "%d", &dnum) != 1) dnum = 0; fclose(fdn); }
+						if (bnum <= 0 || dnum <= 0) continue;
+						int is_mtp = 0;
+						for (int ifn = 0; ifn < 4 && !is_mtp; ifn++) {
+							snprintf(p_if, sizeof(p_if), "/sys/bus/usb/devices/%s/%s:1.%d/bInterfaceClass", ue->d_name, ue->d_name, ifn);
+							FILE *fi = fopen(p_if, "r");
+							if (fi) {
+								char cls[16] = "";
+								if (fgets(cls, sizeof(cls), fi) && strncmp(cls, "06", 2) == 0) is_mtp = 1;
+								fclose(fi);
+							}
+							snprintf(p_if, sizeof(p_if), "/sys/bus/usb/devices/%s/%s:1.%d/interface", ue->d_name, ue->d_name, ifn);
+							fi = fopen(p_if, "r");
+							if (fi) {
+								char iname[64] = "";
+								if (fgets(iname, sizeof(iname), fi) && (strstr(iname, "MTP") || strstr(iname, "Android"))) is_mtp = 1;
+								fclose(fi);
+							}
+						}
+						if (!is_mtp) continue;
+						char prod[128] = "Android Device";
+						snprintf(p_prod, sizeof(p_prod), "/sys/bus/usb/devices/%s/product", ue->d_name);
+						FILE *fp = fopen(p_prod, "r");
+						if (fp) {
+							if (fgets(prod, sizeof(prod), fp)) {
+								size_t pl = strlen(prod);
+								while (pl > 0 && (prod[pl - 1] == '\n' || prod[pl - 1] == '\r')) prod[--pl] = '\0';
+							}
+							fclose(fp);
+						}
+						snprintf(paths[count], MAX_PATH, "::MTP::/dev/bus/usb/%03d/%03d", bnum, dnum);
+						snprintf(devs[count], sizeof(devs[0]), "/dev/bus/usb/%03d/%03d", bnum, dnum);
+						custom_hk[count] = '\0';
+						item_type[count] = 4;
+						snprintf(labels[count], sizeof(labels[0]), "%s (MTP)", prod);
+						count++;
+					}
+					closedir(ud);
+				}
+			}
+		}
+
 		char bpath[MAX_PATH + 64];
 		get_bookmarks_path(bpath, sizeof(bpath));
 		FILE *bf = fopen(bpath, "r");
@@ -3827,6 +3902,24 @@ void ui_drive_menu(Panel *target_panel, int is_right) {
 				draw_screen(); refresh();
 				continue;
 			}
+			if (item_type[sel] == 4 && paths[sel][0] == '/') {
+				char qmsg[160];
+				snprintf(qmsg, sizeof(qmsg), "Unmount %s?", labels[sel]);
+				draw_screen(); refresh();
+				if (ui_confirm("Unmount MTP (F8)", qmsg)) {
+					const char *fallback = (home && *home) ? home : "/";
+					size_t mlen = strlen(paths[sel]);
+					if (strncmp(left_panel.current_path, paths[sel], mlen) == 0) { snprintf(left_panel.current_path, MAX_PATH, "%s", fallback); load_directory(&left_panel); }
+					if (strncmp(right_panel.current_path, paths[sel], mlen) == 0) { snprintf(right_panel.current_path, MAX_PATH, "%s", fallback); load_directory(&right_panel); }
+					char ucmd[MAX_PATH + 64];
+					snprintf(ucmd, sizeof(ucmd), "gio mount -u \"%s\" >/dev/null 2>&1", paths[sel]);
+					int st = system(ucmd);
+					draw_screen(); refresh();
+					ui_message(st == 0 ? "Unmount MTP" : "Unmount Error", st == 0 ? "Android MTP unmounted safely" : "Failed to unmount MTP device");
+				}
+				draw_screen(); refresh();
+				continue;
+			}
 			if (item_type[sel] != 1 || devs[sel][0] == '\0') {
 				draw_screen(); refresh();
 				ui_message("Unmount", "Only removable drives or * bookmarks can be removed/unmounted");
@@ -3874,6 +3967,77 @@ void ui_drive_menu(Panel *target_panel, int is_right) {
 		if (chosen >= 0 && chosen < count) {
 			if (strcmp(paths[chosen], "::TEMP::") == 0) {
 				temp_panel_open(target_panel);
+			} else if (strncmp(paths[chosen], "::MTP::", 7) == 0) {
+				const char *usb_dev = paths[chosen] + 7;
+				ui_set_status_toast("Mounting Android MTP...", 0, 2);
+				draw_screen(); refresh();
+				char err_msg[256] = "Failed to mount MTP device";
+				int mst = -1;
+				for (int attempt = 0; attempt < 2; attempt++) {
+					if (attempt == 1) {
+						if (system("pkill -x kiod6 >/dev/null 2>&1") != 0) {}
+						usleep(250000);
+					}
+					char uri[512] = "", fallback_uri[512] = "";
+					FILE *gp = popen("gio mount -li 2>/dev/null", "r");
+					if (gp) {
+						char gl[1024];
+						int dev_match = 0;
+						while (fgets(gl, sizeof(gl), gp)) {
+							size_t ll = strlen(gl);
+							while (ll > 0 && (gl[ll - 1] == '\n' || gl[ll - 1] == '\r')) gl[--ll] = '\0';
+							if (strstr(gl, "Volume(")) dev_match = 0;
+							if (strstr(gl, usb_dev)) dev_match = 1;
+							const char *ar = strstr(gl, "activation_root=mtp://");
+							if (ar) {
+								ar += 16;
+								if (!fallback_uri[0]) snprintf(fallback_uri, sizeof(fallback_uri), "%s", ar);
+								if (dev_match) { snprintf(uri, sizeof(uri), "%s", ar); break; }
+							}
+						}
+						pclose(gp);
+					}
+					if (!uri[0] && fallback_uri[0]) snprintf(uri, sizeof(uri), "%s", fallback_uri);
+					if (!uri[0]) continue;
+					char mcmd[768];
+					snprintf(mcmd, sizeof(mcmd), "gio mount \"%s\" 2>&1", uri);
+					FILE *mp = popen(mcmd, "r");
+					if (mp) {
+						char mbuf[256] = {0};
+						if (fgets(mbuf, sizeof(mbuf), mp)) {
+							size_t ml = strlen(mbuf);
+							while (ml > 0 && (mbuf[ml - 1] == '\n' || mbuf[ml - 1] == '\r')) mbuf[--ml] = '\0';
+							if (ml > 0) snprintf(err_msg, sizeof(err_msg), "%s", mbuf);
+						}
+						mst = pclose(mp);
+					}
+					if (mst == 0) break;
+				}
+				ui_set_status_toast("", 0, 2);
+				char gvfs_dir[256], mnt_path[MAX_PATH] = "";
+				snprintf(gvfs_dir, sizeof(gvfs_dir), "/run/user/%d/gvfs", (int)getuid());
+				DIR *gd = opendir(gvfs_dir);
+				if (gd) {
+					struct dirent *de;
+					while ((de = readdir(gd)) != NULL) {
+						if (strncmp(de->d_name, "mtp:", 4) == 0) {
+							snprintf(mnt_path, sizeof(mnt_path), "%s/%s", gvfs_dir, de->d_name);
+							break;
+						}
+					}
+					closedir(gd);
+				}
+				if (mnt_path[0] != '\0') {
+					target_panel->is_temp = 0;
+					target_panel->archive_file[0] = '\0';
+					target_panel->archive_dir[0] = '\0';
+					snprintf(target_panel->current_path, MAX_PATH, "%s", mnt_path);
+					target_panel->parent_name[0] = '\0';
+					load_directory(target_panel);
+				} else {
+					draw_screen(); refresh();
+					ui_message(mst == 0 ? "MTP" : "MTP Mount Error", err_msg);
+				}
 			} else {
 				target_panel->is_temp = 0;
 				target_panel->archive_file[0] = '\0';
