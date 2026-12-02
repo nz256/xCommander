@@ -80,24 +80,24 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 		mvprintw(0, width - rlen, "%s", right_info);
 	}
 
-	const char *labels[10] = {
+	const char *labels[12] = {
 		"Help", vs->wrap_mode ? "Unwrap" : "Wrap", "Quit",
-		vs->hex_mode ? "Text" : "Hex", "", "", "Search", "", "", "Quit"
+		vs->hex_mode ? "Text" : "Hex", "", "", "Search", "", "", "Quit", "Plugin", ""
 	};
 	if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
 		labels[6] = "Next";
 	}
 	attrset(COLOR_PAIR(6));
 	mvhline(height - 1, 0, ' ', width);
-	int col_w = width / 10;
+	int col_w = width / 12;
 	if (col_w < 3) col_w = 3;
-	for (int i = 0; i < 10; i++) {
+	for (int i = 0; i < 12; i++) {
 		int x = i * col_w;
 		if (x >= width) break;
-		int item_w = (i == 9) ? (width - x) : col_w;
+		int item_w = (i == 11) ? (width - x) : col_w;
 		attrset(COLOR_PAIR(6));
 		mvprintw(height - 1, x, "%d", i + 1);
-		int num_len = (i == 9) ? 2 : 1;
+		int num_len = (i >= 9) ? 2 : 1;
 		int lspace = item_w - num_len;
 		if (lspace > 0) {
 			attrset(COLOR_PAIR(2));
@@ -245,6 +245,7 @@ void ui_view_file(const char *filepath) {
 	fseek(f, 0, SEEK_SET);
 	if (fsz < 0) fsz = 0;
 
+	g_in_sub_ui = 1;
 	ViewerState vs;
 	memset(&vs, 0, sizeof(vs));
 	snprintf(vs.search_query, sizeof(vs.search_query), "%s", g_ed_last_search);
@@ -361,19 +362,22 @@ void ui_view_file(const char *filepath) {
 		}
 
 		InputEvent ev = input_read();
+		if (ev.action == ACT_CTRL_MSG) { ctrl_sock_handle(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_MOUSE_WHEEL_UP) { vs.top_line -= 3; if (vs.top_line < 0) vs.top_line = 0; continue; }
 		if (ev.action == ACT_MOUSE_WHEEL_DOWN) { vs.top_line += 3; if (vs.top_line >= total_rows) vs.top_line = total_rows - 1; continue; }
 		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == height - 1) {
-			int col_w = width / 10; if (col_w < 3) col_w = 3;
-			int idx = ev.mouse_x / col_w; if (idx > 9) idx = 9;
-			const KeyAction fk[10] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_NONE, ACT_F7, ACT_NONE, ACT_NONE, ACT_F10 };
+			int col_w = width / 12; if (col_w < 3) col_w = 3;
+			int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
+			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_NONE, ACT_F7, ACT_NONE, ACT_NONE, ACT_F10, ACT_F11, ACT_NONE };
 			ev.action = fk[idx];
 		}
 		if (ev.action == ACT_NONE) continue;
 		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F3 || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) break;
 
-		if (ev.action == ACT_F1) {
+		if (ev.action == ACT_F11) {
+			ui_plugins_menu("viewer", filepath, vs.top_line + 1, vs.left_col + 1, "");
+		} else if (ev.action == ACT_F1) {
 			ui_help();
 		} else if (ev.action == ACT_F2) {
 			vs.wrap_mode = !vs.wrap_mode;

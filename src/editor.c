@@ -842,7 +842,7 @@ static void ed_draw_bars(const EditorState *ed, int height, int width) {
 
 	const char *labels[12] = {
 		"Help", "Save", ed->mark_mode ? "Unmark" : "Mark", ed->syntax_enabled ? "NoSyn" : "Syntax", ed->show_whitespace ? "NoSpc" : "Spaces",
-		"", "Search", "", ed->auto_indent ? "Ind:On" : "Ind:Of", "Quit", "", ""
+		"", "Search", "", ed->auto_indent ? "Ind:On" : "Ind:Of", "Quit", "Plugin", ""
 	};
 	if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
 		for (int i = 0; i < 12; i++) labels[i] = "";
@@ -2072,6 +2072,7 @@ int g_ed_last_regex = 0;
 
 void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *out_line, int *out_col) {
 	ed_macros_load();
+	g_in_sub_ui = 1;
 	EditorState ed;
 	memset(&ed, 0, sizeof(ed));
 	snprintf(ed.search_query, sizeof(ed.search_query), "%s", g_ed_last_search);
@@ -2126,6 +2127,7 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 		} else {
 			ev = input_read();
 		}
+		if (ev.action == ACT_CTRL_MSG) { ctrl_sock_handle(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_NONE) continue;
 		if (!from_macro && ev.action == ACT_MACRO_REC) {
 			if (!g_ed_macro_rec) {
@@ -2229,7 +2231,31 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 			refresh();
 			continue;
 		}
-		if (ev.action == ACT_F1) {
+		if (ev.action == ACT_F11) {
+			curs_set(0);
+			char sel_buf[4096] = "";
+			if (ed.sel_active) {
+				int sy, sx, ey, ex; ed_norm_sel(&ed, &sy, &sx, &ey, &ex);
+				size_t sl = 0;
+				for (int y = sy; y <= ey && y < ed.line_count && sl + 8 < sizeof(sel_buf); y++) {
+					const EditorLine *ln = &ed.lines[y];
+					int c1 = (y == sy) ? sx : 0, c2 = (y == ey) ? ex : ln->len;
+					if (c1 < 0) c1 = 0;
+					if (c2 > ln->len) c2 = ln->len;
+					if (c2 > c1) {
+						wchar_t *ws = malloc((size_t)(c2 - c1 + 1) * sizeof(wchar_t));
+						if (ws) {
+							wmemcpy(ws, ln->text + c1, (size_t)(c2 - c1)); ws[c2 - c1] = L'\0';
+							size_t bl = wcstombs(sel_buf + sl, ws, sizeof(sel_buf) - sl - 2);
+							if (bl != (size_t)-1) sl += bl;
+							free(ws);
+						}
+					}
+					if (y < ey && sl + 2 < sizeof(sel_buf)) { sel_buf[sl++] = '\n'; sel_buf[sl] = '\0'; }
+				}
+			}
+			ui_plugins_menu("editor", filepath, ed.cur_y + 1, ed.cur_x + 1, sel_buf);
+		} else if (ev.action == ACT_F1) {
 			curs_set(0);
 			ui_editor_help();
 		} else if (ev.action == ACT_F2) {
@@ -2498,5 +2524,6 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 	g_ed_last_regex = ed.search_use_regex;
 	curs_set(0);
 	ed_free(&ed);
+	g_in_sub_ui = 0;
 	touchwin(stdscr);
 }

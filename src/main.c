@@ -952,7 +952,8 @@ static void ctrl_sock_init(void) {
 	atexit(ctrl_sock_cleanup);
 }
 
-static void ctrl_sock_handle(void) {
+int g_in_sub_ui = 0;
+void ctrl_sock_handle(void) {
 	if (g_ctrl_sock_fd < 0) return;
 	int cfd = accept(g_ctrl_sock_fd, NULL, NULL);
 	if (cfd < 0) return;
@@ -1119,7 +1120,7 @@ static void ctrl_sock_handle(void) {
 			if (!rc) snprintf(resp, sizeof(resp), "CANCEL\n");
 			else if (out && *out) snprintf(resp, sizeof(resp), "OK:%s\n", out);
 		}
-		if (!terminal_mode) { draw_screen(); refresh(); }
+		if (!terminal_mode && !g_in_sub_ui) { draw_screen(); refresh(); }
 		if (write(cfd, resp, strlen(resp)) < 0) {}
 	}
 	close(cfd);
@@ -1949,6 +1950,12 @@ int main(int argc, char **argv) {
 		else if (ev.action == ACT_F1) ui_help();
 		else if (ev.action == ACT_ALT_F1) { quick_search_reset(); ui_drive_menu(&left_panel, 0); }
 		else if (ev.action == ACT_F2) ui_user_menu();
+		else if (ev.action == ACT_F11) {
+			char cf[MAX_PATH * 2] = "";
+			if (active_panel && active_panel->count > 0 && active_panel->selected >= 0 && active_panel->selected < active_panel->count)
+				panel_entry_full_path(active_panel, active_panel->selected, cf, sizeof(cf));
+			ui_plugins_menu("panels", cf, 0, 0, "");
+		}
 		else if (ev.action == ACT_SHIFT_F2) {
 			Panel *other = (active_panel == &left_panel) ? &right_panel : &left_panel;
 			const char *base_dir = (!other->is_temp && other->archive_file[0] == '\0') ? other->current_path : active_panel->current_path;

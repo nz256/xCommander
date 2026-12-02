@@ -9,6 +9,7 @@ void draw_panel(Panel *p, int start_y, int start_x, int width, int height, int i
 void draw_fkey_bar(int y, int width);
 void draw_screen(void);
 void ui_set_status_toast(const char *msg, int ttl_sec, int color_pair);
+void ui_clear_expired_toast(void);
 extern time_t g_status_toast_until;
 int ui_confirm(const char *title, const char *msg);
 int ui_confirm_cancel(const char *title, const char *msg);
@@ -37,6 +38,7 @@ int ui_overwrite_prompt(const char *filename, off_t src_size, time_t src_mtime, 
 void ui_help(void);
 void ui_editor_help(void);
 void ui_user_menu(void);
+void ui_plugins_menu(const char *context, const char *filepath, int line, int col, const char *sel_text);
 int ui_try_file_assoc(const char *filename, int key_mode);
 void ui_file_assoc_menu(void);
 void ui_drive_menu(Panel *target_panel, int is_right);

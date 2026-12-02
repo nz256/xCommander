@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <errno.h>
 #include "input.h"
+#include "ui.h"
 
 int g_mod_ctrl = 0;
 int g_mod_alt = 0;
@@ -351,7 +352,7 @@ static int poll_stdin_or_inotify(void) {
 		struct timeval toast_tv, *ptv = NULL;
 		if (g_status_toast_until > 0) {
 			time_t now = time(NULL);
-			if (now >= g_status_toast_until) return 2;
+			if (now >= g_status_toast_until) { ui_clear_expired_toast(); return 2; }
 			toast_tv.tv_sec = g_status_toast_until - now;
 			toast_tv.tv_usec = 50000;
 			ptv = &toast_tv;

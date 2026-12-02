@@ -330,7 +330,7 @@ int ui_apply_bg_color(const char *spec) {
 void draw_fkey_bar(int y, int width) {
 	const char *labels[12] = {
 		"Help", "UserMn", "View", "Edit", "Copy", "RenMov",
-		"MkFold", "Delete", "ConfMn", "Quit", "", ""
+		"MkFold", "Delete", "ConfMn", "Quit", "Plugin", ""
 	};
 	if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
 		labels[0] = "Left";
@@ -779,6 +779,11 @@ void ui_set_status_toast(const char *msg, int ttl_sec, int color_pair) {
 	snprintf(g_status_toast, sizeof(g_status_toast), "%s", msg);
 	g_status_toast_until = (ttl_sec > 0) ? (time(NULL) + ttl_sec) : 0;
 	g_status_toast_pair = (color_pair > 0) ? color_pair : 2;
+}
+
+void ui_clear_expired_toast(void) {
+	g_status_toast[0] = '\0';
+	g_status_toast_until = 0;
 }
 
 static void ui_draw_status_toast(int width) {
@@ -2880,13 +2885,14 @@ void ui_help(void) {
 		"  Mouse Left / Dbl   Focus panel & move cursor / Open folder or run",
 		"  Mouse Right        Toggle file selection mark (like Insert)",
 		"  Mouse Wheel        Scroll panels, menus, viewer, editor & help",
-		"  F-Bar Click        Click any F1-F10 button on bottom bar",
+		"  F-Bar Click        Click any F1-F12 button on bottom bar",
+		"  F11                Open Plugins menu (~/.config/xcommander/plugins/)",
 		"  Ctrl+O             Toggle terminal mode (native mouse scroll/select)",
 		"  F10 / Ctrl+Q       Save panel paths & history and quit",
 		"  Built-in :dialog   :dialog / :D [msg|confirm|input|menu|file.dialog] (also $(:dialog ...))",
 		"  .dialog Scripts    Run *.dialog via Enter; supports -> VAR, ${FILE}/${SELECTED}, if/else/endif, ! cmd",
-		"  CLI Options        xc -e [FILE|-] | -v [FILE|-] | -D [--bg C] msg|confirm|input|menu|file.dialog",
-		"  Configs            ~/.config/xcommander/{menu,assoc,copy_history,bookmarks}"
+		"  CLI & IPC          xc -e [FILE|-] | -v [FILE|-] | -D ... | -c/--cmd/--send <ipc_cmd>",
+		"  Configs & Plugins  ~/.config/xcommander/{menu,assoc,copy_history,bookmarks,plugins/}"
 	};
 #ifndef XC_BUILD
 #define XC_BUILD 0
@@ -2942,6 +2948,7 @@ void ui_editor_help(void) {
 		"  F9                 Toggle Auto-Indent (Ind:On / Ind:Of)",
 		"  CLI / Dialogs      xc -e [LINE[:COL]] [FILE|-]; .dialog: msg/confirm/input/menu, -> VAR, ${FILE}, if/else/endif, ! cmd",
 		"  F1                 Open this Editor Help",
+		"  F11                Open Plugins menu (passes XC_CONTEXT=editor, XC_SEL_TEXT)",
 		"  Esc / F10 / Ctrl+Q Exit editor (Yes / No / Cancel if modified)"
 	};
 	ui_show_help_lines("Built-in Editor Help (F1)", lines, (int)(sizeof(lines) / sizeof(lines[0])));
@@ -5376,3 +5383,152 @@ void print_term_prompt_ex(const wchar_t *wcmd, int with_header) {
 	fflush(stdout);
 }
 
+
+typedef struct {
+	char label[256];
+	char path[MAX_PATH];
+	int is_dir;
+} PluginItem;
+
+static int plugin_cmp(const void *a, const void *b) {
+	const PluginItem *pa = (const PluginItem *)a, *pb = (const PluginItem *)b;
+	if (pa->is_dir != pb->is_dir) return pb->is_dir - pa->is_dir;
+	return strcasecmp(pa->label, pb->label);
+}
+
+static void plugin_read_label(const char *fpath, const char *fname, char *out, size_t out_sz) {
+	snprintf(out, out_sz, "%s", fname);
+	FILE *fp = fopen(fpath, "rb");
+	if (!fp) return;
+	char line[512];
+	for (int i = 0; i < 12 && fgets(line, sizeof(line), fp); i++) {
+		char *p = strstr(line, "XC_PLUGIN:");
+		if (p) {
+			p += 10;
+			while (*p == ' ' || *p == '\t') p++;
+			size_t l = strlen(p);
+			while (l > 0 && (p[l - 1] == '\n' || p[l - 1] == '\r' || p[l - 1] == ' ')) p[--l] = '\0';
+			if (l > 0) snprintf(out, out_sz, "%s", p);
+			break;
+		}
+	}
+	fclose(fp);
+}
+
+void ui_plugins_menu(const char *context, const char *filepath, int line, int col, const char *sel_text) {
+	const char *home = getenv("HOME");
+	char root_dir[MAX_PATH], cur_dir[MAX_PATH];
+	snprintf(root_dir, sizeof(root_dir), "%s/.config/xcommander/plugins", home ? home : "/tmp");
+	mkdir(root_dir, 0755);
+	snprintf(cur_dir, sizeof(cur_dir), "%s", root_dir);
+
+	int sel = 0;
+	while (1) {
+		PluginItem items[256];
+		int count = 0;
+		if (strcmp(cur_dir, root_dir) != 0) {
+			snprintf(items[count].label, sizeof(items[count].label), "..");
+			snprintf(items[count].path, sizeof(items[count].path), "%s", root_dir);
+			items[count].is_dir = 1;
+			count++;
+		}
+		DIR *d = opendir(cur_dir);
+		if (d) {
+			struct dirent *de;
+			while ((de = readdir(d)) != NULL && count < 256) {
+				if (de->d_name[0] == '.') continue;
+				char full[MAX_PATH];
+				snprintf(full, sizeof(full), "%s/%s", cur_dir, de->d_name);
+				struct stat st;
+				if (stat(full, &st) != 0) continue;
+				if (S_ISDIR(st.st_mode)) {
+					snprintf(items[count].label, sizeof(items[count].label), "[%s]", de->d_name);
+					snprintf(items[count].path, sizeof(items[count].path), "%s", full);
+					items[count].is_dir = 1;
+					count++;
+				} else if (S_ISREG(st.st_mode) && access(full, X_OK) == 0) {
+					plugin_read_label(full, de->d_name, items[count].label, sizeof(items[count].label));
+					snprintf(items[count].path, sizeof(items[count].path), "%s", full);
+					items[count].is_dir = 0;
+					count++;
+				}
+			}
+			closedir(d);
+		}
+		int sort_off = (count > 0 && strcmp(items[0].label, "..") == 0) ? 1 : 0;
+		if (count - sort_off > 1) qsort(items + sort_off, (size_t)(count - sort_off), sizeof(PluginItem), plugin_cmp);
+		if (sel >= count) sel = count > 0 ? count - 1 : 0;
+		if (sel < 0) sel = 0;
+
+		int height, width; getmaxyx(stdscr, height, width);
+		int bw = 56; if (bw > width - 4) bw = width - 4;
+		int list_h = count < 12 ? (count > 3 ? count : 3) : 12;
+		int bh = list_h + 4; if (bh > height - 2) { bh = height - 2; list_h = bh - 4; }
+		int sy = (height - bh) / 2, sx = (width - bw) / 2;
+
+		attrset(g_ui_theme.win_bg);
+		for (int y = 0; y < bh; y++) mvhline(sy + y, sx, ' ', bw);
+		mvaddstr(sy, sx, "┌"); for (int x = 1; x < bw - 1; x++) mvaddstr(sy, sx + x, "─"); mvaddstr(sy, sx + bw - 1, "┐");
+		for (int y = 1; y < bh - 1; y++) { mvaddstr(sy + y, sx, "│"); mvaddstr(sy + y, sx + bw - 1, "│"); }
+		mvaddstr(sy + bh - 1, sx, "└"); for (int x = 1; x < bw - 1; x++) mvaddstr(sy + bh - 1, sx + x, "─"); mvaddstr(sy + bh - 1, sx + bw - 1, "┘");
+
+		attrset(g_ui_theme.win_title);
+		char title[96];
+		snprintf(title, sizeof(title), " Plugins [%s] ", context ? context : "panels");
+		mvwprint_utf8(stdscr, sy, sx + (bw - (int)strlen(title)) / 2, bw - 4, title);
+
+		if (count == 0) {
+			attrset(g_ui_theme.win_bg);
+			mvwprint_utf8(stdscr, sy + 2, sx + 2, bw - 4, "No executable plugins in ~/.config/xcommander/plugins");
+		} else {
+			int top = (sel >= list_h) ? (sel - list_h + 1) : 0;
+			for (int i = 0; i < list_h && top + i < count; i++) {
+				int idx = top + i;
+				attrset(idx == sel ? g_ui_theme.btn_focus : g_ui_theme.win_bg);
+				mvhline(sy + 1 + i, sx + 1, ' ', bw - 2);
+				mvwprint_utf8(stdscr, sy + 1 + i, sx + 2, bw - 4, items[idx].label);
+			}
+		}
+		attrset(g_ui_theme.win_bg);
+		mvwprint_utf8(stdscr, sy + bh - 2, sx + 2, bw - 4, "Enter: Run   F4: Edit   Esc: Close");
+		attrset(A_NORMAL);
+		refresh();
+
+		InputEvent ev = input_read();
+		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_F11) break;
+		if (ev.action == ACT_UP && count > 0) sel = (sel > 0) ? (sel - 1) : (count - 1);
+		else if (ev.action == ACT_DOWN && count > 0) sel = (sel + 1 < count) ? (sel + 1) : 0;
+		else if ((ev.action == ACT_BACKSPACE || ev.action == ACT_LEFT) && strcmp(cur_dir, root_dir) != 0) {
+			snprintf(cur_dir, sizeof(cur_dir), "%s", root_dir); sel = 0;
+		} else if (ev.action == ACT_F4 && count > 0 && !items[sel].is_dir) {
+			ui_edit_file(items[sel].path);
+			if (!g_in_sub_ui) draw_screen();
+			clearok(stdscr, TRUE);
+		} else if (ev.action == ACT_ENTER && count > 0) {
+			if (items[sel].is_dir) {
+				snprintf(cur_dir, sizeof(cur_dir), "%s", items[sel].path);
+				sel = 0;
+			} else {
+				char run_path[MAX_PATH];
+				snprintf(run_path, sizeof(run_path), "%s", items[sel].path);
+				pid_t pid = fork();
+				if (pid == 0) {
+					setsid();
+					setenv("XC_CONTEXT", context ? context : "panels", 1);
+					setenv("XC_FILE", filepath ? filepath : "", 1);
+					char lbuf[32], cbuf[32];
+					snprintf(lbuf, sizeof(lbuf), "%d", line);
+					snprintf(cbuf, sizeof(cbuf), "%d", col);
+					setenv("XC_LINE", lbuf, 1);
+					setenv("XC_COL", cbuf, 1);
+					setenv("XC_SEL_TEXT", sel_text ? sel_text : "", 1);
+					int dn = open("/dev/null", O_RDWR);
+					if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
+					execl(run_path, run_path, (char *)NULL);
+					_exit(127);
+				}
+				break;
+			}
+		}
+	}
+}

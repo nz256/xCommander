@@ -81,4 +81,6 @@ extern char quick_search[MAX_FILENAME];
 extern int quick_search_active;
 extern int quick_search_nomatch;
 
+extern int g_in_sub_ui;
+void ctrl_sock_handle(void);
 #endif
