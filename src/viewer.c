@@ -293,8 +293,25 @@ void ui_view_file(const char *filepath) {
 		int cw = kimg.width, ch = kimg.height;
 		if (img_mode) {
 			if (zoom > 1 && kimg.width > 0 && kimg.height > 0) {
-				cw = kimg.width / zoom; if (cw < 16) cw = 16;
-				ch = kimg.height / zoom; if (ch < 16) ch = 16;
+				struct winsize ws_z; memset(&ws_z, 0, sizeof(ws_z));
+				double cw_px = 10.0, ch_px = 20.0;
+				if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws_z) == 0 && ws_z.ws_col > 0 && ws_z.ws_row > 0 && ws_z.ws_xpixel > 0 && ws_z.ws_ypixel > 0) {
+					cw_px = (double)ws_z.ws_xpixel / ws_z.ws_col;
+					ch_px = (double)ws_z.ws_ypixel / ws_z.ws_row;
+				}
+				double win_ar = (width * cw_px) / ((height - 2 > 0 ? height - 2 : 1) * ch_px);
+				double img_ar = (double)kimg.width / (double)kimg.height;
+				if (win_ar >= img_ar) {
+					ch = kimg.height / zoom;
+					cw = (int)(ch * win_ar + 0.5);
+				} else {
+					cw = kimg.width / zoom;
+					ch = (int)(cw / win_ar + 0.5);
+				}
+				if (cw > kimg.width) cw = kimg.width;
+				if (ch > kimg.height) ch = kimg.height;
+				if (cw < 16) cw = 16;
+				if (ch < 16) ch = 16;
 				if (pan_x < 0) pan_x = 0;
 				if (pan_y < 0) pan_y = 0;
 				if (pan_x + cw > kimg.width) pan_x = kimg.width - cw;
@@ -303,7 +320,10 @@ void ui_view_file(const char *filepath) {
 			viewer_draw_bars(&vs, filepath, height, width);
 			attrset(COLOR_PAIR(2));
 			mvhline(0, 0, ' ', width);
-			mvprintw(0, 1, "%s [%s %dx%d] Zoom:%dx (+/-:Zoom Arrows:Pan F4:Hex)", filepath, kimg.fmt_label, kimg.width, kimg.height, zoom);
+			int disp_w = kimg.orig_w > 0 ? kimg.orig_w : kimg.width;
+			int disp_h = kimg.orig_h > 0 ? kimg.orig_h : kimg.height;
+			mvprintw(0, 1, "%s [%s %dx%d%s] Zoom:%dx (+/-:Zoom Arrows:Pan F4:Hex)",
+				filepath, kimg.fmt_label, disp_w, disp_h, kimg.is_downscaled ? " Fit" : " Full", zoom);
 			attrset(A_NORMAL);
 		} else {
 			if (vs.hex_mode) viewer_draw_hex(&vs, height, width);
@@ -359,7 +379,18 @@ void ui_view_file(const char *filepath) {
 			vs.wrap_mode = !vs.wrap_mode;
 			vs.left_col = 0;
 		} else if (img_mode && ev.action == ACT_CHAR && (ev.ch == L'+' || ev.ch == L'=')) {
-			if (zoom < 32) zoom *= 2;
+			if (zoom == 1 && kimg.is_downscaled) {
+				const char *bn = strrchr(filepath, '/'); bn = bn ? bn + 1 : filepath;
+				printf("\033[1;1H\033[1;37;46m Loading full resolution: %.*s ... \033[K\033[0m", width - 28 > 8 ? width - 28 : 8, bn);
+				fflush(stdout);
+				kitty_gfx_prepare_full(filepath, &kimg);
+				clearok(stdscr, TRUE);
+			}
+			if (zoom < 32) {
+				zoom *= 2;
+				pan_x = (kimg.width - kimg.width / zoom) / 2;
+				pan_y = (kimg.height - kimg.height / zoom) / 2;
+			}
 		} else if (img_mode && ev.action == ACT_CHAR && ev.ch == L'-') {
 			if (zoom > 1) zoom /= 2;
 		} else if (img_mode && ev.action == ACT_CHAR && (ev.ch == L'0' || ev.ch == L'1' || ev.ch == L'*')) {

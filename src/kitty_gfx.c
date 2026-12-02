@@ -110,7 +110,7 @@ static int extract_pnm_raw(const char *path, KittyImageInfo *out) {
 	}
 	fclose(wf); fclose(f);
 	if (left != 0) { unlink(tmp); return 0; }
-	out->valid = 1; out->fmt = fmt; out->width = w; out->height = h;
+	out->valid = 1; out->fmt = fmt; out->width = out->orig_w = w; out->height = out->orig_h = h;
 	snprintf(out->path, sizeof(out->path), "%s", tmp);
 	snprintf(out->tmp_path, sizeof(out->tmp_path), "%s", tmp);
 	snprintf(out->fmt_label, sizeof(out->fmt_label), "%s", fmt == 32 ? "PAM/RGBA" : "PPM/RGB");
@@ -134,40 +134,98 @@ int kitty_gfx_prepare(const char *filepath, int req_fmt, int req_w, int req_h, K
 			for (int i = 0; cw[i]; i++) if (px % cw[i] == 0) { w = cw[i]; h = (int)(px / cw[i]); break; }
 		}
 		if (w <= 0 || h <= 0 || (off_t)w * h * bpp > st.st_size) return 0;
-		out->valid = 1; out->fmt = fmt; out->width = w; out->height = h;
+		out->valid = 1; out->fmt = fmt; out->width = out->orig_w = w; out->height = out->orig_h = h;
 		snprintf(out->path, sizeof(out->path), "%s", filepath);
 		snprintf(out->fmt_label, sizeof(out->fmt_label), "%s", fmt == 32 ? "RGBA" : "RGB");
 		return 1;
 	}
 	if (dot && (strcasecmp(dot, ".ppm") == 0 || strcasecmp(dot, ".pam") == 0)) return extract_pnm_raw(filepath, out);
-	if (dot && strcasecmp(dot, ".png") == 0) {
-		out->valid = 1; out->fmt = 100;
-		read_png_dims(filepath, &out->width, &out->height);
-		snprintf(out->path, sizeof(out->path), "%s", filepath);
-		snprintf(out->fmt_label, sizeof(out->fmt_label), "PNG");
-		return 1;
-	}
-	char tmp[64] = "/tmp/xc_img_XXXXXX";
-	int fd = mkstemp(tmp);
-	if (fd < 0) return 0;
-	close(fd);
 	struct winsize ws; memset(&ws, 0, sizeof(ws));
 	int max_w = 1920, max_h = 1080;
 	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_xpixel > 0 && ws.ws_ypixel > 0) {
 		max_w = ws.ws_xpixel; max_h = ws.ws_ypixel;
 	}
-	char cmd[MAX_PATH * 4 + 512];
+	if (dot && strcasecmp(dot, ".png") == 0) {
+		int pw = 0, ph = 0;
+		if (read_png_dims(filepath, &pw, &ph) && pw > 0 && ph > 0 && pw <= max_w * 2 && ph <= max_h * 2 && pw <= 8192 && ph <= 8192) {
+			out->valid = 1; out->fmt = 100;
+			out->width = out->orig_w = pw; out->height = out->orig_h = ph;
+			snprintf(out->path, sizeof(out->path), "%s", filepath);
+			snprintf(out->fmt_label, sizeof(out->fmt_label), "PNG");
+			return 1;
+		}
+	}
+	char tmp[64] = "/tmp/xc_img_XXXXXX";
+	int fd = mkstemp(tmp);
+	if (fd < 0) return 0;
+	close(fd);
+	char cmd[MAX_PATH * 4 + 640];
 	snprintf(cmd, sizeof(cmd),
-		"( python3 -c \"import sys; from PIL import Image; im=Image.open(sys.argv[1]); im.draft('RGB',(int(sys.argv[3]),int(sys.argv[4]))); im.thumbnail((int(sys.argv[3]),int(sys.argv[4])),Image.Resampling.BILINEAR); im.save(sys.argv[2],'PNG',compress_level=1)\" \"%s\" \"%s\" %d %d"
+		"( python3 -c \"import sys; from PIL import Image; Image.MAX_IMAGE_PIXELS=None; im=Image.open(sys.argv[1]); mw,mh=int(sys.argv[3]),int(sys.argv[4]); im.draft('RGB',(mw,mh)); big=(im.width*im.height>20000000); f=max(im.width//max(1,mw),im.height//max(1,mh)); im=(im.reduce(f) if (f>=2 and not big) else im); im.thumbnail((mw,mh),Image.Resampling.NEAREST if big else Image.Resampling.BILINEAR); im.save(sys.argv[2],'PNG',compress_level=1)\" \"%s\" \"%s\" %d %d"
 		" || magick -define jpeg:size=%dx%d \"%s\" -resize %dx%d\\> -quality 10 png:\"%s\""
 		" || convert -define jpeg:size=%dx%d \"%s\" -resize %dx%d\\> -quality 10 png:\"%s\""
-		" || ffmpeg -y -v error -i \"%s\" -vf \"scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease\" -frames:v 1 -f image2 -vcodec png \"%s\" ) >/dev/null 2>&1",
+		" || ffmpeg -y -v error -i \"%s\" -vf \"scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease\" -frames:v 1 -compression_level 1 -f image2 -vcodec png \"%s\" ) >/dev/null 2>&1",
 		filepath, tmp, max_w, max_h,
 		max_w * 2, max_h * 2, filepath, max_w, max_h, tmp,
 		max_w * 2, max_h * 2, filepath, max_w, max_h, tmp,
 		filepath, max_w, max_h, tmp);
 	if (system(cmd) != 0 || !read_png_dims(tmp, &out->width, &out->height)) { unlink(tmp); return 0; }
 	out->valid = 1; out->fmt = 100;
+	out->orig_w = out->width; out->orig_h = out->height;
+	if (dot && strcasecmp(dot, ".png") == 0) read_png_dims(filepath, &out->orig_w, &out->orig_h);
+	else {
+		char pcmd[MAX_PATH + 160];
+		snprintf(pcmd, sizeof(pcmd), "python3 -c \"import sys; from PIL import Image; Image.MAX_IMAGE_PIXELS=None; im=Image.open(sys.argv[1]); print(im.width, im.height)\" \"%s\" 2>/dev/null", filepath);
+		FILE *pp = popen(pcmd, "r");
+		if (pp) { int ow = 0, oh = 0; if (fscanf(pp, "%d %d", &ow, &oh) == 2 && ow > 0 && oh > 0) { out->orig_w = ow; out->orig_h = oh; } pclose(pp); }
+	}
+	out->is_downscaled = (out->orig_w > out->width || out->orig_h > out->height) ? 1 : 0;
+	snprintf(out->path, sizeof(out->path), "%s", tmp);
+	snprintf(out->tmp_path, sizeof(out->tmp_path), "%s", tmp);
+	snprintf(out->fmt_label, sizeof(out->fmt_label), "%s", dot ? dot + 1 : "IMG");
+	return 1;
+}
+
+int kitty_gfx_prepare_full(const char *filepath, KittyImageInfo *out) {
+	if (!filepath || !filepath[0] || !out) return 0;
+	const char *dot = strrchr(filepath, '.');
+	const int MAX_TEX = 4096;
+	if (dot && strcasecmp(dot, ".png") == 0) {
+		int pw = 0, ph = 0;
+		if (read_png_dims(filepath, &pw, &ph) && pw > 0 && ph > 0 && pw <= MAX_TEX && ph <= MAX_TEX) {
+			kitty_gfx_free(out);
+			memset(out, 0, sizeof(*out));
+			out->valid = 1; out->fmt = 100;
+			out->width = out->orig_w = pw; out->height = out->orig_h = ph;
+			snprintf(out->path, sizeof(out->path), "%s", filepath);
+			snprintf(out->fmt_label, sizeof(out->fmt_label), "PNG");
+			return 1;
+		}
+	}
+	char tmp[64] = "/tmp/xc_img_full_XXXXXX";
+	int fd = mkstemp(tmp);
+	if (fd < 0) return 0;
+	close(fd);
+	char cmd[MAX_PATH * 4 + 640];
+	snprintf(cmd, sizeof(cmd),
+		"( python3 -c \"import sys; from PIL import Image; Image.MAX_IMAGE_PIXELS=None; im=Image.open(sys.argv[1]); mw,mh=int(sys.argv[3]),int(sys.argv[4]); im.draft('RGB',(mw,mh)); big=(im.width*im.height>20000000); (im.thumbnail((mw,mh),Image.Resampling.NEAREST if big else Image.Resampling.BILINEAR) if (im.width>mw or im.height>mh) else None); im.save(sys.argv[2],'PNG',compress_level=1)\" \"%s\" \"%s\" %d %d"
+		" || magick -define jpeg:size=%dx%d \"%s\" -resize %dx%d\\> -quality 10 png:\"%s\""
+		" || convert -define jpeg:size=%dx%d \"%s\" -resize %dx%d\\> -quality 10 png:\"%s\""
+		" || ffmpeg -y -v error -i \"%s\" -vf \"scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease\" -frames:v 1 -compression_level 1 -f image2 -vcodec png \"%s\" ) >/dev/null 2>&1",
+		filepath, tmp, MAX_TEX, MAX_TEX,
+		MAX_TEX, MAX_TEX, filepath, MAX_TEX, MAX_TEX, tmp,
+		MAX_TEX, MAX_TEX, filepath, MAX_TEX, MAX_TEX, tmp,
+		filepath, MAX_TEX, MAX_TEX, tmp);
+	int nw = 0, nh = 0;
+	if (system(cmd) != 0 || !read_png_dims(tmp, &nw, &nh)) { unlink(tmp); return 0; }
+	int ow = out->orig_w > 0 ? out->orig_w : nw;
+	int oh = out->orig_h > 0 ? out->orig_h : nh;
+	kitty_gfx_free(out);
+	memset(out, 0, sizeof(*out));
+	out->valid = 1; out->fmt = 100;
+	out->width = nw; out->height = nh;
+	out->orig_w = ow; out->orig_h = oh;
+	out->is_downscaled = 0;
 	snprintf(out->path, sizeof(out->path), "%s", tmp);
 	snprintf(out->tmp_path, sizeof(out->tmp_path), "%s", tmp);
 	snprintf(out->fmt_label, sizeof(out->fmt_label), "%s", dot ? dot + 1 : "IMG");
@@ -175,30 +233,25 @@ int kitty_gfx_prepare(const char *filepath, int req_fmt, int req_w, int req_h, K
 }
 
 void kitty_gfx_draw(const KittyImageInfo *img, int row, int col, int cols, int rows, int cx, int cy, int cw, int ch) {
-	if (!img || !img->valid || cols < 1 || rows < 1) return;
-	char b64[8192];
+	if (!img || !img->valid || !img->path[0] || cols <= 0 || rows <= 0) return;
+	char b64[MAX_PATH * 2];
 	b64_encode(img->path, strlen(img->path), b64, sizeof(b64));
-	FILE *tty = fopen("/dev/tty", "w");
-	if (!tty) tty = stdout;
-	fprintf(tty, "\033[s\033[?25l\033[%d;%dH\033_Ga=T,f=%d,t=f,c=%d,r=%d,C=1",
-		row + 1, col + 1, img->fmt, cols, rows);
-	if (img->fmt != 100 && img->width > 0 && img->height > 0) fprintf(tty, ",s=%d,v=%d", img->width, img->height);
-	if (cw > 0 && ch > 0) fprintf(tty, ",x=%d,y=%d,w=%d,h=%d", cx, cy, cw, ch);
-	fprintf(tty, ";%s\033\\\033[u", b64);
-	fflush(tty);
-	if (tty != stdout) fclose(tty);
+	char crop[128] = "";
+	if (cw > 0 && ch > 0) snprintf(crop, sizeof(crop), ",x=%d,y=%d,w=%d,h=%d", cx, cy, cw, ch);
+	char dims[64] = "";
+	if (img->fmt != 100 && img->width > 0 && img->height > 0) snprintf(dims, sizeof(dims), ",s=%d,v=%d", img->width, img->height);
+	printf("\033[%d;%dH\033_Ga=T,f=%d,t=f%s%s,c=%d,r=%d,q=2;%s\033\\",
+		row + 1, col + 1, img->fmt, dims, crop, cols, rows, b64);
+	fflush(stdout);
 }
 
 void kitty_gfx_clear(void) {
-	FILE *tty = fopen("/dev/tty", "w");
-	if (!tty) tty = stdout;
-	fprintf(tty, "\033_Ga=d,d=A\033\\");
-	fflush(tty);
-	if (tty != stdout) fclose(tty);
+	printf("\033_Ga=d,d=A,q=2\033\\");
+	fflush(stdout);
 }
 
 void kitty_gfx_free(KittyImageInfo *img) {
 	if (!img) return;
-	if (img->tmp_path[0] != '\0') { unlink(img->tmp_path); img->tmp_path[0] = '\0'; }
+	if (img->tmp_path[0]) { unlink(img->tmp_path); img->tmp_path[0] = '\0'; }
 	img->valid = 0;
 }

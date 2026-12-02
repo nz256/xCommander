@@ -173,3 +173,5 @@ Supported commands via socket / `xc -S`: any dialog (`image`, `buttons`, `input`
 > **Note (`F3` Viewer):** Large `JPEG`/`WebP` files use fast DCT pre-scaling to terminal pixel dimensions (`TIOCGWINSZ`) and exact cell aspect-ratio centering.
 
 > **Note (Android MTP in `Alt+F1` / `Alt+F2`):** Connected MTP phones are detected with zero delay via `/sys/bus/usb/devices` and `/run/user/$UID/gvfs`, mounted on demand via `gio mount` (releasing KDE `kiod6` if busy), and unmounted via `F8`/`Del`.
+
+> **Note (Image Viewer in `F3`):** Opens large images quickly in fit-to-screen mode, automatically loads full resolution on the first `+` zoom (capped safely at `4096px` for GPU compatibility), and preserves aspect ratio during panning.
