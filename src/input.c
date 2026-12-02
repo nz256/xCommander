@@ -46,7 +46,7 @@ void input_enable_raw(void) {
 		tcsetattr(STDIN_FILENO, TCSANOW, &t);
 	}
 	g_mod_ctrl = 0; g_mod_alt = 0; g_mod_shift = 0;
-	const char *on = "\033[>27u\033[?1l\033>\033[?1000;1006h\033[?1004h";
+	const char *on = "\033[>31u\033[?1l\033>\033[?1000;1006h\033[?1004h";
 	int tfd = open("/dev/tty", O_WRONLY);
 	ssize_t w = write(tfd >= 0 ? tfd : STDOUT_FILENO, on, strlen(on));
 	if (tfd >= 0) close(tfd);
@@ -198,9 +198,14 @@ static KeyAction parse_csi(const char *seq) {
 	}
 
 	if (seq[len - 1] == 'u') {
-		int code = 0, mod = 1, ev_type = 1, assoc_ch = 0;
+		int code = 0, base_key = 0, mod = 1, ev_type = 1, assoc_ch = 0;
 		char *semi1 = strchr(seq, ';');
 		code = atoi(seq);
+		char *c1 = strchr(seq, ':');
+		if (c1 && (!semi1 || c1 < semi1)) {
+			char *c2 = strchr(c1 + 1, ':');
+			if (c2 && (!semi1 || c2 < semi1)) base_key = atoi(c2 + 1);
+		}
 		if (semi1) {
 			mod = atoi(semi1 + 1);
 			char *colon = strchr(semi1 + 1, ':');
@@ -251,7 +256,8 @@ static KeyAction parse_csi(const char *seq) {
 		if (code == 127 || code == 8) { if ((mod == 4) || (g_mod_alt && g_mod_shift)) return ACT_ALT_SHIFT_BACKSPACE; if ((mod == 3) || g_mod_alt) return ACT_ALT_BACKSPACE; return ACT_BACKSPACE; }
 
 		if (mod > 1) {
-			KeyAction ma = map_modified_code(code, mod);
+			int mcode = (base_key >= 32 && base_key < 127) ? base_key : code;
+			KeyAction ma = map_modified_code(mcode, mod);
 			if (ma != ACT_NONE) return ma;
 		}
 		if (code >= 32 && code < 57344 && !g_mod_ctrl && !g_mod_alt) {
