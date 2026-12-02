@@ -487,6 +487,24 @@ static EdMacro g_ed_macros[ED_MACRO_MAX];
 static int g_ed_macro_rec = 0;
 static InputEvent g_ed_rec_buf[ED_MACRO_LEN];
 static int g_ed_rec_len = 0;
+static int g_ed_play_macro = -1;
+static int g_ed_play_pos = 0;
+
+static int ed_macro_play_step(InputEvent *out) {
+	if (g_ed_play_macro >= 0 && g_ed_play_pos < g_ed_macros[g_ed_play_macro].count) {
+		*out = g_ed_macros[g_ed_play_macro].events[g_ed_play_pos++];
+		return 1;
+	}
+	g_ed_play_macro = -1;
+	g_ed_play_pos = 0;
+	return 0;
+}
+
+static void ed_macro_rec_step(InputEvent ev) {
+	if (g_ed_macro_rec && g_ed_rec_len < ED_MACRO_LEN) {
+		g_ed_rec_buf[g_ed_rec_len++] = ev;
+	}
+}
 
 static int g_ed_macros_loaded = 0;
 
@@ -2093,7 +2111,7 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 		}
 	}
 
-	int play_macro = -1, play_pos = 0;
+	g_ed_play_macro = -1; g_ed_play_pos = 0; g_macro_play_hook = ed_macro_play_step; g_macro_rec_hook = ed_macro_rec_step;
 	while (1) {
 		int height, width;
 		getmaxyx(stdscr, height, width);
@@ -2115,19 +2133,33 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 
 		InputEvent ev;
 		int from_macro = 0;
-		if (play_macro >= 0) {
-			if (play_pos < g_ed_macros[play_macro].count) {
-				ev = g_ed_macros[play_macro].events[play_pos++];
+		if (g_ed_play_macro >= 0) {
+			if (g_plugin_pending > 0 && g_ctrl_sock_fd >= 0) {
+				fd_set rfds; FD_ZERO(&rfds); FD_SET(g_ctrl_sock_fd, &rfds);
+				struct timeval tv = { g_plugin_pending == 1 ? 1 : 0, g_plugin_pending == 1 ? 500000 : 120000 };
+				int sr = select(g_ctrl_sock_fd + 1, &rfds, NULL, NULL, &tv);
+				g_plugin_pending = 0;
+				if (sr > 0 && FD_ISSET(g_ctrl_sock_fd, &rfds)) {
+					g_macro_in_modal = 1;
+					ctrl_sock_handle();
+					g_macro_in_modal = 0;
+					g_plugin_pending = 2;
+					clearok(stdscr, TRUE);
+					continue;
+				}
+			}
+			if (g_ed_play_pos < g_ed_macros[g_ed_play_macro].count) {
+				ev = g_ed_macros[g_ed_play_macro].events[g_ed_play_pos++];
 				from_macro = 1;
 			} else {
-				play_macro = -1;
-				play_pos = 0;
+				g_ed_play_macro = -1;
+				g_ed_play_pos = 0;
 				continue;
 			}
 		} else {
 			ev = input_read();
 		}
-		if (ev.action == ACT_CTRL_MSG) { ctrl_sock_handle(); clearok(stdscr, TRUE); continue; }
+		if (ev.action == ACT_CTRL_MSG) { g_macro_in_modal = 1; ctrl_sock_handle(); g_macro_in_modal = 0; clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_NONE) continue;
 		if (!from_macro && ev.action == ACT_MACRO_REC) {
 			if (!g_ed_macro_rec) {
@@ -2147,7 +2179,7 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 			}
 		} else if (!from_macro && !g_ed_macro_rec && ev.action == ACT_CTRL_CHAR && ev.ch == L'm') {
 			int mslot = ed_macro_manager();
-			if (mslot >= 0) { play_macro = mslot; play_pos = 0; }
+			if (mslot >= 0) { g_ed_play_macro = mslot; g_ed_play_pos = 0; }
 			continue;
 		} else if (!from_macro && !g_ed_macro_rec && ed_macro_is_recordable(ev.action)) {
 			int found = -1;
@@ -2157,8 +2189,8 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 				}
 			}
 			if (found >= 0 && g_ed_macros[found].count > 0) {
-				play_macro = found;
-				play_pos = 0;
+				g_ed_play_macro = found;
+				g_ed_play_pos = 0;
 				continue;
 			}
 		}
@@ -2254,7 +2286,9 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 					if (y < ey && sl + 2 < sizeof(sel_buf)) { sel_buf[sl++] = '\n'; sel_buf[sl] = '\0'; }
 				}
 			}
+			g_macro_in_modal = 1;
 			ui_plugins_menu("editor", filepath, ed.cur_y + 1, ed.cur_x + 1, sel_buf);
+			g_macro_in_modal = 0;
 		} else if (ev.action == ACT_F1) {
 			curs_set(0);
 			ui_editor_help();

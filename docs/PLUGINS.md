@@ -9,6 +9,8 @@
 - **Custom display name:** Add `# XC_PLUGIN: My Plugin Name` (or `// XC_PLUGIN: ...`) within the first 12 lines of a script to override its filename in the menu.
 - **Subdirectories:** Create subfolders (e.g., `plugins/Math/`, `plugins/Git/`) to group plugins into collapsible `[Folder]` entries for clean organization.
 - **Quick edit:** Highlight any plugin in the `F11` menu and press `F4` to edit it directly in the built-in editor.
+- **User Hotkeys (`F9` & `plugin_configs`):** Press `F9` on any plugin in the `F11` menu to bind a single-key shortcut (`a-z`, `0-9`, or `Backspace` to clear). Bindings are stored in `~/.config/xcommander/plugin_configs` (`relative_path | key=<char>`) and work from the root `F11` menu even for plugins inside subfolders. Press `F2` in the `F11` menu to edit `plugin_configs` directly.
+- **Macro Integration (`Ctrl+.`):** Editor macro recording captures keys pressed inside the `F11` Plugins menu and plugin dialogs (e.g., `Ctrl+.` -> `F11` -> `<key>` -> dialog input -> `Ctrl+.`), synchronizing plugin startup during macro playback.
 
 ## 2. Context Environment Variables
 

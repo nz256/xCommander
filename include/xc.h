@@ -82,5 +82,7 @@ extern int quick_search_active;
 extern int quick_search_nomatch;
 
 extern int g_in_sub_ui;
+extern int g_plugin_pending;
+extern int g_ctrl_sock_fd;
 void ctrl_sock_handle(void);
 #endif

@@ -409,7 +409,15 @@ int input_check_esc(void) {
 	return 0;
 }
 
+int g_macro_in_modal = 0;
+int (*g_macro_play_hook)(InputEvent *out) = NULL;
+void (*g_macro_rec_hook)(InputEvent ev) = NULL;
+
 InputEvent input_read(void) {
+	if (g_macro_in_modal && g_macro_play_hook) {
+		InputEvent mev;
+		if (g_macro_play_hook(&mev)) return mev;
+	}
 	struct termios cur_t;
 	if (tcgetattr(STDIN_FILENO, &cur_t) == 0 && (cur_t.c_lflag & (ICANON | ECHO))) {
 		input_enable_raw();
@@ -419,20 +427,24 @@ InputEvent input_read(void) {
 	int pr = poll_stdin_or_inotify();
 	if (pr == 0) {
 		if (g_resized) { g_resized = 0; ev.action = ACT_RESIZE; }
-		return ev;
+		if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 	}
 	if (pr == 2) {
 		ev.action = ACT_DIR_CHANGED;
-		return ev;
+		if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 	}
 	if (pr == 3) {
 		ev.action = ACT_CTRL_MSG;
-		return ev;
+		if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 	}
 	unsigned char b = 0;
 	if (!read_byte(&b)) {
 		if (g_resized) { g_resized = 0; ev.action = ACT_RESIZE; }
-		return ev;
+		if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 	}
 
 	if (b == 27) {
@@ -454,7 +466,8 @@ InputEvent input_read(void) {
 						else if (c == 'D') ev.action = ACT_F4;
 						else if (c == 'E') ev.action = ACT_F5;
 					}
-					return ev;
+					if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 				}
 				seq[idx++] = (char)c;
 				while (idx < 62 && !(c >= 0x40 && c <= 0x7E)) {
@@ -477,10 +490,12 @@ InputEvent input_read(void) {
 							ev.action = ACT_MOUSE_RIGHT;
 						}
 					}
-					return ev;
+					if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 				}
 				ev.action = parse_csi(seq); if (ev.action == ACT_ALT_CHAR || ev.action == ACT_CTRL_CHAR || ev.action == ACT_CHAR) ev.ch = g_mod_ch;
-				return ev;
+				if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 			}
 		} else if (b2 == 5) { ev.action = ACT_CTRL_ALT_E; return ev; }
 		else if (b2 == 14) { ev.action = ACT_CTRL_ALT_N; return ev; }
@@ -501,13 +516,16 @@ InputEvent input_read(void) {
 					else if (b3 == 'F') ev.action = ACT_END;
 				}
 			}
-			return ev;
+			if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 		} else if (b2 == 93) {
 			ev.action = ACT_INSERT_RIGHT_PATH;
-			return ev;
+			if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 		} else if (b2 == 13 || b2 == 10) {
 			ev.action = ACT_INSERT_NAME;
-			return ev;
+			if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 		} else if (b2 == 27 && wait_byte(10)) {
 			unsigned char b3 = 0;
 			if (read_byte(&b3) && b3 == 'O' && wait_byte(10)) {
@@ -517,7 +535,8 @@ InputEvent input_read(void) {
 					if (b4 == 'Q') { ev.action = ACT_ALT_F2; return ev; }
 				}
 			}
-			return ev;
+			if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 		} else if (b2 >= 32) {
 			char utf[8] = {0};
 			int expected = 1;
@@ -534,9 +553,11 @@ InputEvent input_read(void) {
 				ev.action = ACT_ALT_CHAR;
 				ev.ch = wc;
 			}
-			return ev;
+			if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 		}
-		return ev;
+		if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) g_macro_rec_hook(ev);
+	return ev;
 	}
 
 	if (b == 1)  { ev.action = ACT_CTRL_A; return ev; }

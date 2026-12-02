@@ -38,4 +38,7 @@ void input_restore_sane(void);
 InputEvent input_read(void);
 int input_check_esc(void);
 
+extern int g_macro_in_modal;
+extern int (*g_macro_play_hook)(InputEvent *out);
+extern void (*g_macro_rec_hook)(InputEvent ev);
 #endif
