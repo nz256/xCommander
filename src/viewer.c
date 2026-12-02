@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
 #include <wchar.h>
 #include <wctype.h>
 #include "xc.h"
@@ -265,11 +267,14 @@ void ui_view_file(const char *filepath) {
 		if (vs.data[i] == 0) { vs.hex_mode = 1; break; }
 	}
 	KittyImageInfo kimg; memset(&kimg, 0, sizeof(kimg));
-	int img_mode = 0, zoom = 1, pan_x = 0, pan_y = 0;
-	if (kitty_gfx_supported() && kitty_gfx_is_image_ext(filepath) && kitty_gfx_prepare(filepath, 0, 0, 0, &kimg)) {
-		img_mode = 1; vs.hex_mode = 0;
+	int img_mode = 0, zoom = 1, pan_x = 0, pan_y = 0, lines_indexed = 0;
+	if (kitty_gfx_supported() && kitty_gfx_is_image_ext(filepath)) {
+		int h0, w0; getmaxyx(stdscr, h0, w0); (void)h0;
+		attrset(COLOR_PAIR(2)); mvhline(0, 0, ' ', w0);
+		mvprintw(0, 1, "Loading image: %s ...", filepath); attrset(A_NORMAL); refresh();
+		if (kitty_gfx_prepare(filepath, 0, 0, 0, &kimg)) { img_mode = 1; vs.hex_mode = 0; }
 	}
-	viewer_index_lines(&vs);
+	if (!img_mode) { viewer_index_lines(&vs); lines_indexed = 1; }
 	curs_set(0);
 
 	while (1) {
@@ -310,7 +315,29 @@ void ui_view_file(const char *filepath) {
 		printf("\033[?2026l"); fflush(stdout);
 		if (img_mode) {
 			kitty_gfx_clear();
-			kitty_gfx_draw(&kimg, 1, 0, width, height - 2, pan_x, pan_y, zoom > 1 ? cw : 0, zoom > 1 ? ch : 0);
+			int d_row = 1, d_col = 0, d_cols = width, d_rows = height - 2;
+			if (zoom == 1 && kimg.width > 0 && kimg.height > 0 && d_cols > 0 && d_rows > 0) {
+				struct winsize ws; memset(&ws, 0, sizeof(ws));
+				double cell_w = 10.0, cell_h = 20.0;
+				if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0 && ws.ws_xpixel > 0 && ws.ws_ypixel > 0) {
+					cell_w = (double)ws.ws_xpixel / ws.ws_col;
+					cell_h = (double)ws.ws_ypixel / ws.ws_row;
+				}
+				double avail_px_w = d_cols * cell_w;
+				double avail_px_h = d_rows * cell_h;
+				double sw = avail_px_w / kimg.width;
+				double sh = avail_px_h / kimg.height;
+				double sc = (sw < sh) ? sw : sh;
+				d_cols = (int)(kimg.width * sc / cell_w + 0.5);
+				d_rows = (int)(kimg.height * sc / cell_h + 0.5);
+				if (d_cols < 1) d_cols = 1;
+				if (d_rows < 1) d_rows = 1;
+				if (d_cols > width) d_cols = width;
+				if (d_rows > height - 2) d_rows = height - 2;
+				d_col = (width - d_cols) / 2;
+				d_row = 1 + ((height - 2) - d_rows) / 2;
+			}
+			kitty_gfx_draw(&kimg, d_row, d_col, d_cols, d_rows, pan_x, pan_y, zoom > 1 ? cw : 0, zoom > 1 ? ch : 0);
 		}
 
 		InputEvent ev = input_read();
@@ -343,7 +370,7 @@ void ui_view_file(const char *filepath) {
 			if (ev.action == ACT_DOWN) pan_y += step_y;
 			if (ev.action == ACT_LEFT) pan_x -= step_x;
 			if (ev.action == ACT_RIGHT) pan_x += step_x;
-		} else if (ev.action == ACT_F4) {
+		} else if (ev.action == ACT_F4) { if (!lines_indexed) { viewer_index_lines(&vs); lines_indexed = 1; }
 			if (kimg.valid && img_mode) { kitty_gfx_clear(); img_mode = 0; vs.hex_mode = 1; continue; }
 			if (kimg.valid && !img_mode) { img_mode = 1; vs.hex_mode = 0; continue; }
 			size_t cur_byte = 0;

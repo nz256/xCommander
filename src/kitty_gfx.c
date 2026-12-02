@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <ctype.h>
 #include <sys/stat.h>
 
@@ -150,9 +151,21 @@ int kitty_gfx_prepare(const char *filepath, int req_fmt, int req_w, int req_h, K
 	int fd = mkstemp(tmp);
 	if (fd < 0) return 0;
 	close(fd);
-	char cmd[MAX_PATH * 2 + 256];
-	snprintf(cmd, sizeof(cmd), "( magick \"%s\" png:\"%s\" || convert \"%s\" png:\"%s\" || ffmpeg -y -v error -i \"%s\" -frames:v 1 -f image2 -vcodec png \"%s\" ) >/dev/null 2>&1",
-		filepath, tmp, filepath, tmp, filepath, tmp);
+	struct winsize ws; memset(&ws, 0, sizeof(ws));
+	int max_w = 1920, max_h = 1080;
+	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_xpixel > 0 && ws.ws_ypixel > 0) {
+		max_w = ws.ws_xpixel; max_h = ws.ws_ypixel;
+	}
+	char cmd[MAX_PATH * 4 + 512];
+	snprintf(cmd, sizeof(cmd),
+		"( python3 -c \"import sys; from PIL import Image; im=Image.open(sys.argv[1]); im.draft('RGB',(int(sys.argv[3]),int(sys.argv[4]))); im.thumbnail((int(sys.argv[3]),int(sys.argv[4])),Image.Resampling.BILINEAR); im.save(sys.argv[2],'PNG',compress_level=1)\" \"%s\" \"%s\" %d %d"
+		" || magick -define jpeg:size=%dx%d \"%s\" -resize %dx%d\\> -quality 10 png:\"%s\""
+		" || convert -define jpeg:size=%dx%d \"%s\" -resize %dx%d\\> -quality 10 png:\"%s\""
+		" || ffmpeg -y -v error -i \"%s\" -vf \"scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease\" -frames:v 1 -f image2 -vcodec png \"%s\" ) >/dev/null 2>&1",
+		filepath, tmp, max_w, max_h,
+		max_w * 2, max_h * 2, filepath, max_w, max_h, tmp,
+		max_w * 2, max_h * 2, filepath, max_w, max_h, tmp,
+		filepath, max_w, max_h, tmp);
 	if (system(cmd) != 0 || !read_png_dims(tmp, &out->width, &out->height)) { unlink(tmp); return 0; }
 	out->valid = 1; out->fmt = 100;
 	snprintf(out->path, sizeof(out->path), "%s", tmp);
