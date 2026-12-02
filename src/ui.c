@@ -5400,19 +5400,21 @@ static void plugin_read_label(const char *fpath, const char *fname, char *out, s
 	snprintf(out, out_sz, "%s", fname);
 	FILE *fp = fopen(fpath, "rb");
 	if (!fp) return;
-	char line[512];
-	for (int i = 0; i < 12 && fgets(line, sizeof(line), fp); i++) {
-		char *p = strstr(line, "XC_PLUGIN:");
-		if (p) {
-			p += 10;
-			while (*p == ' ' || *p == '\t') p++;
-			size_t l = strlen(p);
-			while (l > 0 && (p[l - 1] == '\n' || p[l - 1] == '\r' || p[l - 1] == ' ')) p[--l] = '\0';
-			if (l > 0) snprintf(out, out_sz, "%s", p);
-			break;
+	char buf[32768];
+	size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+	fclose(fp);
+	buf[n] = '\0';
+	for (size_t i = 0; i + 10 < n; i++) {
+		if (memcmp(buf + i, "XC_PLUGIN:", 10) == 0) {
+			char *p = buf + i + 10;
+			while (p < buf + n && (*p == ' ' || *p == '\t')) p++;
+			char *end = p;
+			while (end < buf + n && *end != '\n' && *end != '\r' && *end != '\0') end++;
+			while (end > p && (end[-1] == ' ' || end[-1] == '\t')) end--;
+			if (end > p) snprintf(out, out_sz, "%.*s", (int)(end - p), p);
+			return;
 		}
 	}
-	fclose(fp);
 }
 
 void ui_plugins_menu(const char *context, const char *filepath, int line, int col, const char *sel_text) {

@@ -59,3 +59,66 @@ if resp.startswith("OK:"):
 ```
 
 Полный список команд сокета и встроенных диалогов смотрите в [API UNIX-сокета](SOCKET_API.ru.md) и [Встроенных диалогах](DIALOGS.ru.md).
+
+## 4. Минимальный пример плагина на Bash
+
+Плагины на Bash могут использовать встроенный CLI-клиент `xc -c`, не открывая UNIX-сокет вручную:
+
+```bash
+#!/usr/bin/env bash
+# XC_PLUGIN: Инфо о файле (Bash)
+
+INFO=\((stat -c "\%n — \%s байт (\%A)" "\)XC_FILE" 2>/dev/null || echo "Файл не выбран")
+xc -c ":dialog msg \"Bash-плагин [\(XC_CONTEXT]\" \"\)INFO\""
+xc -c "status 3 ok Готово"
+```
+
+Сохраните как `~/.config/xcommander/plugins/info.sh` и выполните `chmod +x ~/.config/xcommander/plugins/info.sh`.
+
+## 5. Пример плагина на C (скомпилированный бинарник)
+
+`xc` сканирует первые 32 КБ исполняемого файла на наличие маркера `XC_PLUGIN:`, поэтому компилируемые бинарники на C/C++/Rust/Go могут встроить своё название прямо в секцию `.rodata` с помощью `__attribute__((used))`:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+__attribute__((used))
+static const char xc_plugin_meta[] = "XC_PLUGIN: Инфо о файле (C-бинарник)\n";
+
+static void xc_send(const char *cmd) {
+	const char *sock = getenv("XC_SOCK");
+	if (!sock || !*sock) sock = "/tmp/xc_latest.sock";
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return;
+	struct sockaddr_un addr = { .sun_family = AF_UNIX };
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
+	if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+		dprintf(fd, "%s\n", cmd);
+		shutdown(fd, SHUT_WR);
+		char r[256];
+		while (read(fd, r, sizeof(r)) > 0) {}
+	}
+	close(fd);
+}
+
+int main(void) {
+	const char *ctx = getenv("XC_CONTEXT");
+	const char *file = getenv("XC_FILE");
+	char msg[1024];
+	snprintf(msg, sizeof(msg), ":dialog msg \"C-плагин [%s]\" \"Файл:\n%s\"",
+		ctx ? ctx : "panels", file && *file ? file : "(не выбран)");
+	xc_send(msg);
+	xc_send("status 3 ok C-плагин выполнен");
+	return 0;
+}
+```
+
+Скомпилируйте прямо в каталог плагинов:
+```bash
+gcc -O2 file_info.c -o ~/.config/xcommander/plugins/file_info
+```

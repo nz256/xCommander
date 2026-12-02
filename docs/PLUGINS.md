@@ -59,3 +59,66 @@ if resp.startswith("OK:"):
 ```
 
 See [UNIX Socket IPC API](SOCKET_API.md) and [Built-in Dialogs](DIALOGS.md) for all commands a plugin can send back to `xc`.
+
+## 4. Example Plugin in C (Compiled Binary)
+
+`xc` scans the first 32 KB of executable files for the `XC_PLUGIN:` marker, so compiled C/C++/Rust/Go binaries can embed their display title directly in `.rodata` using `__attribute__((used))`:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+__attribute__((used))
+static const char xc_plugin_meta[] = "XC_PLUGIN: File Info (C Binary)\n";
+
+static void xc_send(const char *cmd) {
+	const char *sock = getenv("XC_SOCK");
+	if (!sock || !*sock) sock = "/tmp/xc_latest.sock";
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return;
+	struct sockaddr_un addr = { .sun_family = AF_UNIX };
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
+	if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+		dprintf(fd, "%s\n", cmd);
+		shutdown(fd, SHUT_WR);
+		char r[512];
+		while (read(fd, r, sizeof(r)) > 0) {}
+	}
+	close(fd);
+}
+
+int main(void) {
+	const char *ctx = getenv("XC_CONTEXT");
+	const char *file = getenv("XC_FILE");
+	char msg[1024];
+	snprintf(msg, sizeof(msg), ":dialog msg \"C Plugin [%s]\" \"Target file:\n%s\"",
+		ctx ? ctx : "panels", file && *file ? file : "(none)");
+	xc_send(msg);
+	xc_send("status 3 ok C plugin executed");
+	return 0;
+}
+```
+
+Compile directly into the plugins folder:
+```bash
+gcc -O2 file_info.c -o ~/.config/xcommander/plugins/file_info
+```
+
+## 5. Minimal Example Plugin in Bash
+
+Bash plugins can use the built-in `xc -c` CLI client without opening sockets manually:
+
+```bash
+#!/usr/bin/env bash
+# XC_PLUGIN: File Info (Bash)
+
+INFO=\$(stat -c "%n — %s bytes (%A)" "\$XC_FILE" 2>/dev/null || echo "No file selected")
+xc -c ":dialog msg \"Bash Plugin [$XC_CONTEXT]\" \"$INFO\""
+xc -c "status 3 ok Done"
+```
+
+Save as `~/.config/xcommander/plugins/info.sh` and run `chmod +x ~/.config/xcommander/plugins/info.sh`.
