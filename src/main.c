@@ -656,6 +656,11 @@ static KeyAction handle_mouse_event(InputEvent ev) {
 }
 
 static void reload_panels_keep_cursor(void) {
+	char cwd_chk[256];
+	if (!getcwd(cwd_chk, sizeof(cwd_chk))) {
+		const char *h = getenv("HOME");
+		if (chdir((h && *h) ? h : "/tmp") != 0) {}
+	}
 	Panel *ps[2] = { &left_panel, &right_panel };
 	for (int i = 0; i < 2; i++) {
 		if (ps[i]->parent_name[0] == '\0' && ps[i]->count > 0 &&

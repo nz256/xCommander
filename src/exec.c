@@ -979,9 +979,18 @@ static char clip_last_sys[MAX_PATH * 2] = "";
 static int clip_count = 0;
 static int clip_is_cut = 0;
 
+static void ensure_valid_cwd(void) {
+	char cwd[256];
+	if (!getcwd(cwd, sizeof(cwd))) {
+		const char *h = getenv("HOME");
+		if (chdir((h && *h) ? h : "/tmp") != 0) {}
+	}
+}
+
 static void clipboard_write_sys(const char *text) {
 	if (!text || !*text) return;
 	const char *cmd = "( [ -n \"$WAYLAND_DISPLAY\" ] && wl-copy ) 2>/dev/null || xclip -selection clipboard 2>/dev/null || xsel --clipboard --input 2>/dev/null";
+	ensure_valid_cwd();
 	FILE *p = popen(cmd, "w");
 	if (p) {
 		fwrite(text, 1, strlen(text), p);
@@ -999,6 +1008,7 @@ void clipboard_copy(const char *text) {
 
 static int clipboard_detect_image_mime(char *mime_out, size_t mime_sz) {
 	char types[2048] = {0};
+	ensure_valid_cwd();
 	FILE *p = popen("( [ -n \"$WAYLAND_DISPLAY\" ] && wl-paste --list-types ) 2>/dev/null || xclip -selection clipboard -t TARGETS -o 2>/dev/null", "r");
 	if (!p) return 0;
 	size_t n = fread(types, 1, sizeof(types) - 1, p);
@@ -1020,6 +1030,7 @@ size_t clipboard_paste_raw(char *out, size_t out_size) {
 	out[0] = '\0';
 	if (clipboard_detect_image_mime(NULL, 0)) return 0;
 	const char *cmd = "( [ -n \"$WAYLAND_DISPLAY\" ] && wl-paste -n ) 2>/dev/null || xclip -o -selection clipboard 2>/dev/null || xsel --clipboard --output 2>/dev/null";
+	ensure_valid_cwd();
 	FILE *p = popen(cmd, "r");
 	if (!p) return 0;
 	size_t n = 0;
@@ -1076,6 +1087,7 @@ void clipboard_stage_files(const Panel *panel, int is_cut) {
 			if (w > 0) uoff += (size_t)w;
 		}
 		const char *ucmd = "( [ -n \"$WAYLAND_DISPLAY\" ] && wl-copy -t text/uri-list ) 2>/dev/null || xclip -selection clipboard -t text/uri-list 2>/dev/null";
+		ensure_valid_cwd();
 		FILE *up = popen(ucmd, "w");
 		if (up) {
 			fwrite(uri_buf, 1, uoff, up);
