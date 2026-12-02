@@ -47,6 +47,7 @@ make
   - `form ФАЙЛ|-` — запуск диалога из файла сценария (`type=msg|confirm|input|menu`, `title=`, `bg=`, `text=`, `default=`, `items=a|b|c`)
   - Встроенная команда `:dialog` / `:D` внутри `xc` (командная строка, `Ctrl+O`, меню `F2`, `Ctrl+G`), включая подстановки `$(:dialog ...)` и цепочки `&&` без запуска дочернего процесса
   - Подробное руководство и примеры: [docs/DIALOGS.ru.md](docs/DIALOGS.ru.md)
+- [API UNIX-сокета (`XC_SOCK`)](docs/SOCKET_API.ru.md)
 - `xc -V` / `--version` — показать версию и номер сборки
 - `xc -h` / `--help` — справка по аргументам запуска
 

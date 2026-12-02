@@ -838,7 +838,7 @@ static int parse_startup_args(int argc, char **argv, StartupOpts *opts) {
 			opts->dialog_bg = argv[i] + 5;
 			continue;
 		}
-		if ((strcmp(argv[i], "-S") == 0 || strcmp(argv[i], "--send") == 0) && i + 1 < argc) {
+		if ((strcmp(argv[i], "-S") == 0 || (strcmp(argv[i], "--send") == 0 || strcmp(argv[i], "--cmd") == 0 || strcmp(argv[i], "-c") == 0)) && i + 1 < argc) {
 			opts->send_cmd = argv[++i];
 			continue;
 		}
@@ -936,7 +936,8 @@ static void ctrl_sock_cleanup(void) {
 }
 
 static void ctrl_sock_init(void) {
-	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	signal(SIGPIPE, SIG_IGN);
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0);
 	if (fd < 0) return;
 	struct sockaddr_un addr; memset(&addr, 0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
@@ -955,6 +956,8 @@ static void ctrl_sock_handle(void) {
 	if (g_ctrl_sock_fd < 0) return;
 	int cfd = accept(g_ctrl_sock_fd, NULL, NULL);
 	if (cfd < 0) return;
+	struct timeval rtv = {0, 150000};
+	setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
 	char buf[4096] = {0};
 	ssize_t n = read(cfd, buf, sizeof(buf) - 1);
 	if (n > 0) {
@@ -1021,8 +1024,83 @@ static void ctrl_sock_handle(void) {
 			ui_set_status_toast(clean, ttl, pair);
 		} else if (strcmp(cmd, "ping") == 0) {
 			snprintf(resp, sizeof(resp), "PONG\n");
+		} else if (strcmp(cmd, "get_state") == 0 || strcmp(cmd, "get_paths") == 0) {
+			Panel *ap = active_panel ? active_panel : &left_panel;
+			Panel *op = (ap == &left_panel) ? &right_panel : &left_panel;
+			char cur_f[MAX_PATH * 2] = "", oth_f[MAX_PATH * 2] = "";
+			if (ap->count > 0 && ap->selected >= 0 && ap->selected < ap->count) {
+				if (ap->is_temp && ap->files[ap->selected].name[0] == '/')
+					snprintf(cur_f, sizeof(cur_f), "%s", ap->files[ap->selected].name);
+				else
+					snprintf(cur_f, sizeof(cur_f), "%s/%s", ap->current_path, ap->files[ap->selected].name);
+			}
+			if (op->count > 0 && op->selected >= 0 && op->selected < op->count) {
+				if (op->is_temp && op->files[op->selected].name[0] == '/')
+					snprintf(oth_f, sizeof(oth_f), "%s", op->files[op->selected].name);
+				else
+					snprintf(oth_f, sizeof(oth_f), "%s/%s", op->current_path, op->files[op->selected].name);
+			}
+			int mcnt = 0;
+			mcnt = panel_marked_count(ap);
+			snprintf(resp, sizeof(resp),
+				"ACTIVE=%s\nLEFT_DIR=%s\nRIGHT_DIR=%s\nCURRENT_FILE=%s\nOTHER_FILE=%s\nMARKED_COUNT=%d\n",
+				(ap == &left_panel) ? "left" : "right",
+				left_panel.current_path, right_panel.current_path,
+				cur_f, oth_f, mcnt);
+		} else if (strcmp(cmd, "get_marked") == 0) {
+			Panel *ap = active_panel ? active_panel : &left_panel;
+			int sent = 0;
+			for (int i = 0; i < ap->count; i++) {
+				if (!ap->files[i].is_selected || strcmp(ap->files[i].name, "..") == 0) continue;
+				char line[MAX_PATH * 2 + 8];
+				if (ap->is_temp && ap->files[i].name[0] == '/')
+					snprintf(line, sizeof(line), "%s\n", ap->files[i].name);
+				else
+					snprintf(line, sizeof(line), "%s/%s\n", ap->current_path, ap->files[i].name);
+				if (write(cfd, line, strlen(line)) < 0) {}
+				sent++;
+			}
+			if (sent == 0 && ap->count > 0 && ap->selected >= 0 && ap->selected < ap->count &&
+			    strcmp(ap->files[ap->selected].name, "..") != 0) {
+				char line[MAX_PATH * 2 + 8];
+				if (ap->is_temp && ap->files[ap->selected].name[0] == '/')
+					snprintf(line, sizeof(line), "%s\n", ap->files[ap->selected].name);
+				else
+					snprintf(line, sizeof(line), "%s/%s\n", ap->current_path, ap->files[ap->selected].name);
+				if (write(cfd, line, strlen(line)) < 0) {}
+			}
+			resp[0] = '\0';
 		} else if (strncmp(cmd, "cd ", 3) == 0 && active_panel) {
 			change_directory(active_panel, cmd + 3);
+		} else if (strncmp(cmd, "cd_left ", 8) == 0) {
+			change_directory(&left_panel, cmd + 8);
+		} else if (strncmp(cmd, "cd_right ", 9) == 0) {
+			change_directory(&right_panel, cmd + 9);
+		} else if (strncmp(cmd, "select ", 7) == 0 && active_panel) {
+			const char *tgt = cmd + 7; while (*tgt == ' ' || *tgt == '\t') tgt++;
+			int found = 0;
+			for (int i = 0; i < active_panel->count; i++) {
+				const char *fn = active_panel->files[i].name;
+				const char *bn = strrchr(fn, '/'); bn = bn ? bn + 1 : fn;
+				if (strcmp(fn, tgt) == 0 || strcmp(bn, tgt) == 0) {
+					active_panel->selected = i; found = 1; break;
+				}
+			}
+			snprintf(resp, sizeof(resp), found ? "OK\n" : "NOT_FOUND\n");
+		} else if (strncmp(cmd, "mark ", 5) == 0 && active_panel) {
+			const char *pat = cmd + 5; while (*pat == ' ' || *pat == '\t') pat++;
+			panel_select_mask(active_panel, pat, 1);
+			snprintf(resp, sizeof(resp), "OK:%d\n", panel_marked_count(active_panel));
+		} else if (strcmp(cmd, "compare_dirs") == 0) {
+			panel_compare_dirs(&left_panel, &right_panel);
+		} else if (strcmp(cmd, "unmark_all") == 0 && active_panel) {
+			for (int i = 0; i < active_panel->count; i++) {
+				if (active_panel->files[i].is_selected) panel_toggle_mark(active_panel, i);
+			}
+		} else if (strncmp(cmd, "exec ", 5) == 0) {
+			int rc = system(cmd + 5);
+			reload_panels_keep_cursor();
+			snprintf(resp, sizeof(resp), "OK:%d\n", rc);
 		} else if (strcmp(cmd, "reload") == 0) {
 			reload_panels_keep_cursor();
 		} else if (strncmp(cmd, "view ", 5) == 0) {

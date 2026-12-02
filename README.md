@@ -47,6 +47,7 @@ make
   - `form FILE|-` — run dialog from key-value spec (`type=msg|confirm|input|menu`, `title=`, `bg=`, `text=`, `default=`, `items=a|b|c`)
   - Built-in `:dialog` / `:D` inside `xc` (command line, `Ctrl+O`, `F2` User Menu, `Ctrl+G`), including `$(:dialog ...)` inline substitution, `&&` chains, and unified IPC client **`xc -S`** (`--send`) over Unix socket **`XC_SOCK`** (`/tmp/xc_<pid>.sock`, auto-launching an `xc` window if none is running, plus non-blocking `status [sec] [info|ok|warn|err]` toast badges) without spawning a child process
   - Full guide and examples: [docs/DIALOGS.md](docs/DIALOGS.md)
+- [UNIX Socket IPC API (`XC_SOCK`)](docs/SOCKET_API.md)
 - `xc -V` / `--version` — print version and build number
 - `xc -h` / `--help` — show command-line help
 
