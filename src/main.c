@@ -1534,7 +1534,7 @@ int main(int argc, char **argv) {
 					print_term_prompt_ex(cmd_wbuf, 0);
 				}
 			} else {
-				reset_prog_mode(); input_enable_raw(); input_set_mouse(1); clearok(stdscr, TRUE);
+				reset_prog_mode(); nonl(); clearok(stdscr, TRUE); refresh(); input_enable_raw(); input_set_mouse(1);
 				reload_panels_keep_cursor(); refresh(); draw_screen(); sync_refresh();
 			}
 			continue;

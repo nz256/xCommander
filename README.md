@@ -78,7 +78,7 @@ make
 | `Ctrl+Shift+D` / `Ctrl+/` | Duplicate line/block / Toggle line or block comment in editor |
 | `Ctrl+Shift+Up` / `Down` | Move current line or selected block up / down in editor |
 | `Tab` / `Shift+Tab` | Indent / unindent selected block (or current line) in editor |
-| `Ctrl+.` / `Ctrl+M` | Record/stop keyboard macro (assign hotkey) / Open Macro Manager in editor |
+| `Ctrl+.` / `Ctrl+M` | Record/stop keyboard macro / Macro Manager (`Run`, `Run All` to EOF/selection, `Delete`) |
 | `Ctrl+O` (in editor) | Toggle terminal output screen to view previous command output (like FAR) |
 | `Alt+F8` (in editor) | Go to line (or `line:col`) dialog |
 | `F5` / `F6` | Copy (or extract from archive) / Move or rename (supports wildcard masks `test.*`, `*.bak` & relative paths) |

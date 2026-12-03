@@ -2942,7 +2942,7 @@ void ui_editor_help(void) {
 		"  F7                 Find text (Case sensitive & RegExp options)",
 		"  Shift+F7           Find next match",
 		"  Ctrl+F7            Interactive Replace (Case sensitive, RegExp, \\t, \\1..\\9)",
-		"  Ctrl+. / Ctrl+M    Record/Stop macro / Manage & delete saved macros",
+		"  Ctrl+. / Ctrl+M    Record/Stop macro / Manager (Run, Run All to EOF/sel, Delete)",
 		"  Ctrl+O             Toggle terminal output screen (like FAR)",
 		"  Hold Ctrl/Shift    Dynamic 12-key F1..F12 bar highlights active keys",
 		"  F9                 Toggle Auto-Indent (Ind:On / Ind:Of)",

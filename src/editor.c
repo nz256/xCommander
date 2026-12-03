@@ -702,7 +702,8 @@ static void ed_macro_preview(const EdMacro *m, char *out, size_t sz) {
 	}
 }
 
-static int ed_macro_manager(void) {
+static int ed_macro_manager(int *out_run_all) {
+	if (out_run_all) *out_run_all = 0;
 	int idx[ED_MACRO_MAX];
 	int cnt = 0;
 	for (int i = 0; i < ED_MACRO_MAX; i++) {
@@ -724,8 +725,8 @@ static int ed_macro_manager(void) {
 	WINDOW *win = newwin(bh, bw, sy, sx);
 	wbkgd(win, COLOR_PAIR(5));
 
-	const char *btns[3] = {"[ Run ]", "[ Delete ]", "[ Close ]"};
-	int total_bw = 7 + 2 + 10 + 2 + 9;
+	const char *btns[4] = {"[ Run ]", "[ Run All ]", "[ Delete ]", "[ Close ]"};
+	int total_bw = 7 + 2 + 11 + 2 + 10 + 2 + 9;
 	int sel = 0, top = 0, btn = 0, run_slot = -1;
 
 	while (1) {
@@ -773,7 +774,7 @@ static int ed_macro_manager(void) {
 		}
 
 		int bx0 = (bw - total_bw < 2) ? 2 : (bw - total_bw) / 2;
-		UiButtonRow brow = { btns, 3, bh - 2, bx0, 2, btn };
+		UiButtonRow brow = { btns, 4, bh - 2, bx0, 2, btn };
 		ui_btns_draw(&brow, win);
 		wrefresh(win);
 
@@ -790,19 +791,26 @@ static int ed_macro_manager(void) {
 			if (hit >= 0) {
 				btn = hit;
 				if (hit == 0) { run_slot = idx[sel]; break; }
-				if (hit == 2) break;
-				if (hit == 1) ev.action = ACT_F8;
+				if (hit == 1) { if (out_run_all) *out_run_all = 1; run_slot = idx[sel]; break; }
+				if (hit == 3) break;
+				if (hit == 2) ev.action = ACT_F8;
 			}
 		}
 		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) break;
+		if (ev.action == ACT_CHAR && (ev.ch == L'a' || ev.ch == L'A')) {
+			if (out_run_all) *out_run_all = 1;
+			run_slot = idx[sel];
+			break;
+		}
 		if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) { if (sel > 0) sel--; }
 		else if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) { if (sel + 1 < cnt) sel++; }
-		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) { btn = (btn + 2) % 3; }
-		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) { btn = (btn + 1) % 3; }
+		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) { btn = (btn + 3) % 4; }
+		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) { btn = (btn + 1) % 4; }
 		else if (ev.action == ACT_ENTER) {
 			if (btn == 0) { run_slot = idx[sel]; break; }
-			if (btn == 2) break;
-			if (btn == 1) ev.action = ACT_F8;
+			if (btn == 1) { if (out_run_all) *out_run_all = 1; run_slot = idx[sel]; break; }
+			if (btn == 3) break;
+			if (btn == 2) ev.action = ACT_F8;
 		}
 		if (ev.action == ACT_F8 || ev.action == ACT_DELETE) {
 			g_ed_macros[idx[sel]].used = 0;
@@ -2111,6 +2119,7 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 		}
 	}
 
+	int macro_batch_mode = 0, macro_batch_end_y = -1, macro_batch_prev_y = -1;
 	g_ed_play_macro = -1; g_ed_play_pos = 0; g_macro_play_hook = ed_macro_play_step; g_macro_rec_hook = ed_macro_rec_step;
 	while (1) {
 		int height, width;
@@ -2152,8 +2161,23 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 				ev = g_ed_macros[g_ed_play_macro].events[g_ed_play_pos++];
 				from_macro = 1;
 			} else {
-				g_ed_play_macro = -1;
-				g_ed_play_pos = 0;
+				int keep_going = 0;
+				if (macro_batch_mode && !input_check_esc()) {
+					int limit_y = (macro_batch_end_y >= 0 && macro_batch_end_y < ed.line_count) ? macro_batch_end_y : (ed.line_count - 1);
+					if (ed.cur_y > macro_batch_prev_y && ed.cur_y <= limit_y) {
+						if (macro_batch_end_y >= 0 || ed.cur_y < ed.line_count - 1 || macro_batch_prev_y < ed.line_count - 1) {
+							macro_batch_prev_y = ed.cur_y;
+							g_ed_play_pos = 0;
+							keep_going = 1;
+						}
+					}
+				}
+				if (!keep_going) {
+					macro_batch_mode = 0;
+					macro_batch_end_y = -1;
+					g_ed_play_macro = -1;
+					g_ed_play_pos = 0;
+				}
 				continue;
 			}
 		} else {
@@ -2178,8 +2202,31 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 				g_ed_rec_buf[g_ed_rec_len++] = ev;
 			}
 		} else if (!from_macro && !g_ed_macro_rec && ev.action == ACT_CTRL_CHAR && ev.ch == L'm') {
-			int mslot = ed_macro_manager();
-			if (mslot >= 0) { g_ed_play_macro = mslot; g_ed_play_pos = 0; }
+			int run_all = 0;
+			int mslot = ed_macro_manager(&run_all);
+			if (mslot >= 0) {
+				g_ed_play_macro = mslot;
+				g_ed_play_pos = 0;
+				if (run_all) {
+					macro_batch_mode = 1;
+					if (ed.sel_active || ed.mark_mode) {
+						int sy0, sx0, sy1, sx1;
+						ed_norm_sel(&ed, &sy0, &sx0, &sy1, &sx1);
+						if (sx1 == 0 && sy1 > sy0) sy1--;
+						ed.cur_y = sy0;
+						ed.cur_x = 0;
+						ed.sel_active = 0;
+						ed.mark_mode = 0;
+						macro_batch_end_y = sy1;
+					} else {
+						macro_batch_end_y = -1;
+					}
+					macro_batch_prev_y = ed.cur_y;
+				} else {
+					macro_batch_mode = 0;
+					macro_batch_end_y = -1;
+				}
+			}
 			continue;
 		} else if (!from_macro && !g_ed_macro_rec && ed_macro_is_recordable(ev.action)) {
 			int found = -1;

@@ -135,7 +135,7 @@ The editor automatically detects the language by file extension and highlights k
 
 The editor includes a built-in keyboard macro recorder:
 * **`Ctrl+.`** — start / stop recording key sequences (navigation, selection, text input, deletion, commenting, etc.). When stopping, assign a name and hotkey (`Ctrl+<key>` or `Alt+<key>`).
-* **`Ctrl+M`** — open the Macro Manager to inspect recorded steps (`<C-Left>`, `<Sel-Word-R>`, `<Comment>`, `<Dup>`, etc.), run a macro (`Enter`), or delete it (`F8` / `Del`).
+* **`Ctrl+M`** — open the Macro Manager to inspect recorded steps (`<C-Left>`, `<Sel-Word-R>`, `<Comment>`, `<Dup>`, etc.), run once (`[ Run ]` / `Enter`), repeat until EOF or end of selection (`[ Run All ]` / `a` key, press `Esc` to abort), or delete (`[ Delete ]` / `F8` / `Del`).
 
 ---
 
