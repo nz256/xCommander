@@ -413,7 +413,7 @@ int g_macro_in_modal = 0;
 int (*g_macro_play_hook)(InputEvent *out) = NULL;
 void (*g_macro_rec_hook)(InputEvent ev) = NULL;
 
-InputEvent input_read(void) {
+static InputEvent input_read_impl(void) {
 	if (g_macro_in_modal && g_macro_play_hook) {
 		InputEvent mev;
 		if (g_macro_play_hook(&mev)) return mev;
@@ -597,6 +597,14 @@ InputEvent input_read(void) {
 			ev.action = ACT_CHAR;
 			ev.ch = wc;
 		}
+	}
+	return ev;
+}
+
+InputEvent input_read(void) {
+	InputEvent ev = input_read_impl();
+	if (g_macro_in_modal && g_macro_rec_hook && ev.action != ACT_NONE && ev.action != ACT_CTRL_MSG && ev.action != ACT_DIR_CHANGED) {
+		g_macro_rec_hook(ev);
 	}
 	return ev;
 }
