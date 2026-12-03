@@ -869,8 +869,8 @@ void execute_system_command(const char *cmd) {
 		def_prog_mode();
 		nl();
 		endwin();
-		input_restore_sane();
 	}
+	input_restore_sane();
 	if (!terminal_mode) {
 		char saved_cmd[MAX_CMD];
 		snprintf(saved_cmd, sizeof(saved_cmd), "%s", cmd_buffer);
