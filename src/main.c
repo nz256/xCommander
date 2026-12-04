@@ -1120,7 +1120,7 @@ void ctrl_sock_handle(void) {
 			if (!rc) snprintf(resp, sizeof(resp), "CANCEL\n");
 			else if (out && *out) snprintf(resp, sizeof(resp), "OK:%s\n", out);
 		}
-		if (!terminal_mode && !g_in_sub_ui) { draw_screen(); refresh(); }
+		if (!terminal_mode && !g_in_sub_ui) { clearok(stdscr, TRUE); draw_screen(); sync_refresh(); }
 		if (write(cfd, resp, strlen(resp)) < 0) {}
 	}
 	close(cfd);
