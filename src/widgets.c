@@ -217,7 +217,7 @@ void ui_btns_draw(const UiButtonRow *br, WINDOW *win) {
 			else if (focused && k == len - 1 && ch == ']') ch = '}';
 			if (k == hk_idx) {
 				short fg, bg, ycol = (COLORS >= 16) ? 11 : COLOR_YELLOW;
-				int pid = focused ? 29 : 28;
+				int pid = focused ? 89 : 88;
 				pair_content(PAIR_NUMBER(attr), &fg, &bg);
 				init_pair((short)pid, ycol, bg);
 				wattrset(win, COLOR_PAIR(pid) | A_BOLD);
