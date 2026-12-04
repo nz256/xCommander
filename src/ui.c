@@ -3477,19 +3477,13 @@ int ui_multiline_paste(const char *text) {
 			p = nl + 1;
 		}
 
-		const char *btn_exec = "[ Execute ]";
-		const char *btn_can  = "[ Cancel ]";
-		int total_w = 11 + 4 + 10;
+		const char *pbtns[3] = { "[ Execute ]", "[ To Editor ]", "[ Cancel ]" };
+		int total_w = 11 + 2 + 13 + 2 + 10;
 		int btn_x = (box_w - total_w) / 2;
 		if (btn_x < 2) btn_x = 2;
-
-		wattron(win, selected == 1 ? COLOR_PAIR(2) : COLOR_PAIR(5));
-		mvwprintw(win, box_h - 2, btn_x, "%s", btn_exec);
-		wattroff(win, selected == 1 ? COLOR_PAIR(2) : COLOR_PAIR(5));
-
-		wattron(win, selected == 0 ? COLOR_PAIR(2) : COLOR_PAIR(5));
-		mvwprintw(win, box_h - 2, btn_x + 15, "%s", btn_can);
-		wattroff(win, selected == 0 ? COLOR_PAIR(2) : COLOR_PAIR(5));
+		int bidx = (selected == 1) ? 0 : ((selected == 3) ? 1 : 2);
+		UiButtonRow pbrow = { pbtns, 3, box_h - 2, btn_x, 2, bidx };
+		ui_btns_draw(&pbrow, win);
 
 		wrefresh(win);
 
@@ -3497,14 +3491,21 @@ int ui_multiline_paste(const char *text) {
 		if (ev.action == ACT_MOUSE_LEFT) {
 			int wy = ev.mouse_y - start_y, wx = ev.mouse_x - start_x;
 			if (wy < 0 || wy >= box_h || wx < 0 || wx >= box_w) { res = 0; break; }
-			if (wy == box_h - 2) {
-				if (wx >= btn_x && wx < btn_x + 11) { res = 1; break; }
-				if (wx >= btn_x + 15 && wx < btn_x + 25) { res = 0; break; }
-			}
+			int hit = ui_btns_hit_test(&pbrow, wy, wx);
+			if (hit == 0) { res = 1; break; }
+			if (hit == 1) { res = 3; break; }
+			if (hit == 2) { res = 0; break; }
 			continue;
 		}
-		if (ev.action == ACT_LEFT || ev.action == ACT_RIGHT || ev.action == ACT_TAB) {
-			selected = 1 - selected;
+		if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) {
+			bidx = (bidx + 2) % 3;
+			selected = (bidx == 0) ? 1 : ((bidx == 1) ? 3 : 0);
+		} else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) {
+			bidx = (bidx + 1) % 3;
+			selected = (bidx == 0) ? 1 : ((bidx == 1) ? 3 : 0);
+		} else if (ev.action == ACT_SHIFT_ENTER) {
+			res = 3;
+			break;
 		} else if (ev.action == ACT_ENTER) {
 			res = selected;
 			break;
@@ -4972,8 +4973,9 @@ int ui_multiline_history(char *out_script, size_t out_size) {
 	WINDOW *win = newwin(bh, bw, sy, sx);
 	wbkgd(win, COLOR_PAIR(5));
 
-	const char *btns[4] = {"[ Run ]", "[ Edit ]", "[ Delete ]", "[ Cancel ]"};
-	int total_bw = 7 + 1 + 8 + 1 + 10 + 1 + 10;
+	const char *btns[5] = {"[ Run ]", "[ To Editor ]", "[ Edit ]", "[ Delete ]", "[ Cancel ]"};
+	int total_bw = 7 + 1 + 13 + 1 + 8 + 1 + 10 + 1 + 10;
+	int ml_to_ed = 0;
 
 	int sel = 0, top = 0, btn = 0, chs = -1;
 	while (1) {
@@ -5016,7 +5018,7 @@ int ui_multiline_history(char *out_script, size_t out_size) {
 		}
 
 		int bx0 = (bw - total_bw < 2) ? 2 : (bw - total_bw) / 2;
-		UiButtonRow brow = { btns, 4, bh - 2, bx0, 1, btn };
+		UiButtonRow brow = { btns, 5, bh - 2, bx0, 1, btn };
 		ui_btns_draw(&brow, win);
 		wrefresh(win);
 
@@ -5029,8 +5031,9 @@ int ui_multiline_history(char *out_script, size_t out_size) {
 			if (hit >= 0) {
 				btn = hit;
 				if (hit == 0) { chs = sel; goto done_ml; }
-				if (hit == 1) goto do_edit_ml;
-				if (hit == 2) goto do_del_ml;
+				if (hit == 1) { chs = sel; ml_to_ed = 1; goto done_ml; }
+				if (hit == 2) goto do_edit_ml;
+				if (hit == 3) goto do_del_ml;
 				goto done_ml;
 			}
 			continue;
@@ -5042,14 +5045,16 @@ int ui_multiline_history(char *out_script, size_t out_size) {
 		else if (ev.action == ACT_DOWN && sel + 1 < cnt) sel++;
 		else if (ev.action == ACT_PGUP) { sel -= lh; if (sel < 0) sel = 0; }
 		else if (ev.action == ACT_PGDN) { sel += lh; if (sel >= cnt) sel = cnt - 1; }
-		else if (ev.action == ACT_LEFT) btn = (btn + 3) % 4;
-		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) btn = (btn + 1) % 4;
+		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) btn = (btn + 4) % 5;
+		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) btn = (btn + 1) % 5;
 		else if (ev.action == ACT_F8 || ev.action == ACT_DELETE) goto do_del_ml;
 		else if (ev.action == ACT_F4) goto do_edit_ml;
+		else if (ev.action == ACT_SHIFT_ENTER) { chs = sel; ml_to_ed = 1; break; }
 		else if (ev.action == ACT_ENTER || (ev.action == ACT_CHAR && ev.ch == L' ')) {
 			if (btn == 0) { chs = sel; break; }
-			if (btn == 1) goto do_edit_ml;
-			if (btn == 2) goto do_del_ml;
+			if (btn == 1) { chs = sel; ml_to_ed = 1; break; }
+			if (btn == 2) goto do_edit_ml;
+			if (btn == 3) goto do_del_ml;
 			break;
 		}
 		continue;
