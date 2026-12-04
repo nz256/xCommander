@@ -959,14 +959,22 @@ void ctrl_sock_handle(void) {
 	if (cfd < 0) return;
 	struct timeval rtv = {0, 150000};
 	setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
-	char buf[4096] = {0};
-	ssize_t n = read(cfd, buf, sizeof(buf) - 1);
+	size_t buf_cap = 65536, resp_cap = 65536;
+	char *buf = calloc(1, buf_cap);
+	char *resp = calloc(1, resp_cap);
+	if (!buf || !resp) { free(buf); free(resp); close(cfd); return; }
+	ssize_t n = 0;
+	while ((size_t)n + 1 < buf_cap) {
+		ssize_t r = read(cfd, buf + n, buf_cap - 1 - (size_t)n);
+		if (r <= 0) break;
+		n += r;
+	}
 	if (n > 0) {
 		buf[n] = '\0';
 		while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = '\0';
 		char *cmd = buf;
 		while (*cmd == ' ' || *cmd == '\t') cmd++;
-		char resp[2048] = "OK\n";
+		snprintf(resp, resp_cap, "OK\n");
 		if (strncmp(cmd, "tmp_save ", 9) == 0) {
 			const char *p = cmd + 9; while (*p == ' ' || *p == '\t') p++;
 			int n = temp_panel_save_list(p);
@@ -1023,6 +1031,8 @@ void ctrl_sock_handle(void) {
 			else
 				snprintf(clean, sizeof(clean), "%s", p);
 			ui_set_status_toast(clean, ttl, pair);
+		} else if (strncmp(cmd, "ed_", 3) == 0) {
+			ed_sock_handle_cmd(cmd, resp, resp_cap);
 		} else if (strcmp(cmd, "ping") == 0) {
 			snprintf(resp, sizeof(resp), "PONG\n");
 		} else if (strcmp(cmd, "get_state") == 0 || strcmp(cmd, "get_paths") == 0) {
@@ -1123,6 +1133,8 @@ void ctrl_sock_handle(void) {
 		if (!terminal_mode && !g_in_sub_ui) { clearok(stdscr, TRUE); draw_screen(); sync_refresh(); }
 		if (write(cfd, resp, strlen(resp)) < 0) {}
 	}
+	free(buf);
+	free(resp);
 	close(cfd);
 }
 

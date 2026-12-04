@@ -9,4 +9,6 @@ extern char g_ed_last_search[128];
 extern char g_ed_last_replace[128];
 extern int g_ed_last_case;
 extern int g_ed_last_regex;
+#include <stddef.h>
+int ed_sock_handle_cmd(const char *cmd, char *resp, size_t resp_sz);
 #endif

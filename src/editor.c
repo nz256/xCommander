@@ -2096,11 +2096,190 @@ char g_ed_last_replace[128] = "";
 int g_ed_last_case = 0;
 int g_ed_last_regex = 0;
 
+
+static EditorState *g_active_ed = NULL;
+
+static size_t ed_b64_encode(const unsigned char *src, size_t len, char *dst, size_t dst_sz) {
+	static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	size_t di = 0;
+	for (size_t i = 0; i < len && di + 5 < dst_sz; i += 3) {
+		unsigned int v = (unsigned int)src[i] << 16;
+		if (i + 1 < len) v |= (unsigned int)src[i + 1] << 8;
+		if (i + 2 < len) v |= (unsigned int)src[i + 2];
+		dst[di++] = tbl[(v >> 18) & 0x3F];
+		dst[di++] = tbl[(v >> 12) & 0x3F];
+		dst[di++] = (i + 1 < len) ? tbl[(v >> 6) & 0x3F] : '=';
+		dst[di++] = (i + 2 < len) ? tbl[v & 0x3F] : '=';
+	}
+	if (dst_sz > 0) dst[di < dst_sz ? di : dst_sz - 1] = '\0';
+	return di;
+}
+
+static int ed_b64_val(unsigned char c) {
+	if (c >= 'A' && c <= 'Z') return c - 'A';
+	if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+	if (c >= '0' && c <= '9') return c - '0' + 52;
+	if (c == '+') return 62;
+	if (c == '/') return 63;
+	return -1;
+}
+
+static size_t ed_b64_decode(const char *src, unsigned char *dst, size_t dst_sz) {
+	size_t di = 0;
+	int vals[4], vc = 0, pad = 0;
+	for (const char *p = src; *p; p++) {
+		unsigned char c = (unsigned char)*p;
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+		if (c == '=') { vals[vc++] = 0; pad++; }
+		else {
+			int v = ed_b64_val(c);
+			if (v < 0) continue;
+			vals[vc++] = v;
+		}
+		if (vc == 4) {
+			unsigned int b = ((unsigned int)vals[0] << 18) | ((unsigned int)vals[1] << 12) | ((unsigned int)vals[2] << 6) | (unsigned int)vals[3];
+			if (di + 1 < dst_sz) dst[di++] = (unsigned char)((b >> 16) & 0xFF);
+			if (pad < 2 && di + 1 < dst_sz) dst[di++] = (unsigned char)((b >> 8) & 0xFF);
+			if (pad < 1 && di + 1 < dst_sz) dst[di++] = (unsigned char)(b & 0xFF);
+			vc = 0; pad = 0;
+		}
+	}
+	if (dst_sz > 0) dst[di < dst_sz ? di : dst_sz - 1] = '\0';
+	return di;
+}
+
+static void ed_insert_utf8_text(EditorState *ed, const char *utf8, int replace_sel) {
+	if (!ed || !utf8) return;
+	size_t slen = strlen(utf8);
+	wchar_t *wbuf = malloc((slen + 2) * sizeof(wchar_t));
+	if (!wbuf) return;
+	size_t wlen = mbstowcs(wbuf, utf8, slen + 1);
+	if (wlen == (size_t)-1) { free(wbuf); return; }
+	wbuf[wlen] = L'\0';
+	ed_push_undo(ed);
+	if (replace_sel && ed->sel_active) ed_delete_selection(ed);
+	int saved_ind = ed->auto_indent;
+	ed->auto_indent = 0;
+	for (size_t i = 0; i < wlen; i++) {
+		if (wbuf[i] == L'\r') continue;
+		if (wbuf[i] == L'\n') ed_insert_newline(ed);
+		else ed_insert_char(ed, wbuf[i]);
+	}
+	ed->auto_indent = saved_ind;
+	free(wbuf);
+}
+
+int ed_sock_handle_cmd(const char *cmd, char *resp, size_t resp_sz) {
+	if (!cmd || strncmp(cmd, "ed_", 3) != 0) return 0;
+	EditorState *ed = g_active_ed;
+	if (!ed) { snprintf(resp, resp_sz, "NO_EDITOR\n"); return 1; }
+	if (strcmp(cmd, "ed_get_info") == 0) {
+		int sel_lines = 0;
+		if (ed->sel_active) {
+			int sy, sx, ey, ex;
+			ed_norm_sel(ed, &sy, &sx, &ey, &ex);
+			if (sy != ey || sx != ex) {
+				sel_lines = ey - sy + 1;
+				if (ex == 0 && ey > sy) sel_lines--;
+			}
+		}
+		snprintf(resp, resp_sz, "OK:%d|%d|%d|%d|%s\n", ed->cur_y + 1, ed->cur_x + 1, ed->line_count, sel_lines, ed->filepath);
+		return 1;
+	}
+	if (strcmp(cmd, "ed_get_line") == 0 || strncmp(cmd, "ed_get_line ", 12) == 0) {
+		int ly = ed->cur_y;
+		if (cmd[11] == ' ') {
+			int req = atoi(cmd + 12);
+			if (req > 0) ly = req - 1;
+		}
+		if (ly < 0 || ly >= ed->line_count) { snprintf(resp, resp_sz, "ERR\n"); return 1; }
+		size_t cap = (size_t)ed->lines[ly].len * 4 + 8;
+		char *u8 = malloc(cap);
+		char *b64 = malloc(cap * 2 + 8);
+		if (!u8 || !b64) { free(u8); free(b64); snprintf(resp, resp_sz, "ERR\n"); return 1; }
+		size_t ul = wcstombs(u8, ed->lines[ly].text, cap);
+		if (ul == (size_t)-1) ul = 0;
+		u8[ul] = '\0';
+		ed_b64_encode((const unsigned char *)u8, ul, b64, cap * 2 + 8);
+		snprintf(resp, resp_sz, "OK:%s\n", b64);
+		free(u8); free(b64);
+		return 1;
+	}
+	if (strcmp(cmd, "ed_get_context") == 0 || strncmp(cmd, "ed_get_context ", 15) == 0) {
+		int before = 30, after = 15;
+		if (cmd[14] == ' ') sscanf(cmd + 15, "%d %d", &before, &after);
+		if (before < 0) before = 0;
+		if (after < 0) after = 0;
+		int y0 = ed->cur_y - before; if (y0 < 0) y0 = 0;
+		int y1 = ed->cur_y + after; if (y1 >= ed->line_count) y1 = ed->line_count - 1;
+		size_t ucap = 49152, upos = 0;
+		char *u8 = malloc(ucap);
+		if (!u8) { snprintf(resp, resp_sz, "ERR\n"); return 1; }
+		for (int y = y0; y <= y1 && upos + 8 < ucap; y++) {
+			size_t need = (size_t)ed->lines[y].len * 4 + 4;
+			if (upos + need >= ucap) break;
+			size_t wl = wcstombs(u8 + upos, ed->lines[y].text, ucap - upos - 2);
+			if (wl != (size_t)-1) upos += wl;
+			if (y < y1) u8[upos++] = '\n';
+		}
+		u8[upos] = '\0';
+		char *b64 = malloc(upos * 2 + 16);
+		if (!b64) { free(u8); snprintf(resp, resp_sz, "ERR\n"); return 1; }
+		ed_b64_encode((const unsigned char *)u8, upos, b64, upos * 2 + 16);
+		snprintf(resp, resp_sz, "OK:%d|%d|%s\n", y0 + 1, ed->cur_y + 1, b64);
+		free(u8); free(b64);
+		return 1;
+	}
+	if (strncmp(cmd, "ed_insert_b64 ", 14) == 0 || strncmp(cmd, "ed_replace_sel_b64 ", 19) == 0) {
+		int is_rep = (cmd[3] == 'r');
+		const char *p = cmd + (is_rep ? 19 : 14);
+		while (*p == ' ' || *p == '\t') p++;
+		size_t plen = strlen(p);
+		char *dec = malloc(plen + 8);
+		if (!dec) { snprintf(resp, resp_sz, "ERR\n"); return 1; }
+		ed_b64_decode(p, (unsigned char *)dec, plen + 8);
+		ed_insert_utf8_text(ed, dec, is_rep);
+		free(dec);
+		snprintf(resp, resp_sz, "OK\n");
+		return 1;
+	}
+	if (strncmp(cmd, "ed_insert ", 10) == 0 || strncmp(cmd, "ed_replace_sel ", 15) == 0) {
+		int is_rep = (cmd[3] == 'r');
+		const char *p = cmd + (is_rep ? 15 : 10);
+		ed_insert_utf8_text(ed, p, is_rep);
+		snprintf(resp, resp_sz, "OK\n");
+		return 1;
+	}
+	if (strncmp(cmd, "ed_goto ", 8) == 0) {
+		int gl = 1, gc = 1;
+		int parsed = sscanf(cmd + 8, "%d %d", &gl, &gc);
+		if (parsed >= 1 && ed->line_count > 0) {
+			int ty = gl - 1;
+			if (ty < 0) ty = 0;
+			if (ty >= ed->line_count) ty = ed->line_count - 1;
+			int tx = (parsed >= 2 && gc > 0) ? (gc - 1) : 0;
+			if (tx > ed->lines[ty].len) tx = ed->lines[ty].len;
+			ed->cur_y = ty;
+			ed->cur_x = tx;
+			ed->sel_active = 0;
+			ed->mark_mode = 0;
+			snprintf(resp, resp_sz, "OK\n");
+		} else {
+			snprintf(resp, resp_sz, "ERR\n");
+		}
+		return 1;
+	}
+	snprintf(resp, resp_sz, "UNKNOWN_ED_CMD\n");
+	return 1;
+}
+
 void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *out_line, int *out_col) {
 	ed_macros_load();
 	g_in_sub_ui = 1;
 	EditorState ed;
 	memset(&ed, 0, sizeof(ed));
+	EditorState *prev_active_ed = g_active_ed;
+	g_active_ed = &ed;
 	snprintf(ed.search_query, sizeof(ed.search_query), "%s", g_ed_last_search);
 	snprintf(ed.replace_query, sizeof(ed.replace_query), "%s", g_ed_last_replace);
 	ed.search_case_sens = g_ed_last_case;
@@ -2604,6 +2783,7 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 	g_ed_last_case = ed.search_case_sens;
 	g_ed_last_regex = ed.search_use_regex;
 	curs_set(0);
+	g_active_ed = prev_active_ed;
 	ed_free(&ed);
 	g_in_sub_ui = 0;
 	touchwin(stdscr);

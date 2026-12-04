@@ -123,3 +123,35 @@ int main(void) {
 ```bash
 gcc -O2 file_info.c -o ~/.config/xcommander/plugins/file_info
 ```
+
+## 5. IPC-команды встроенного редактора (`F4`)
+
+Когда в `xc` открыт встроенный редактор (`F4` / `Shift+F4`), плагины могут читать контекст вокруг курсора и напрямую вставлять или заменять текст в буфере через `$XC_SOCK` (каждая правка записывается как один шаг `Undo` для `Ctrl+Z`). Если редактор не открыт, команды возвращают `NO_EDITOR`.
+
+| Команда | Ответ | Описание |
+| :--- | :--- | :--- |
+| `ed_get_info` | `OK:<line>|<col>|<total>|<sel_lines>|<path>` | Текущая строка и столбец (с `1`), общее число строк, количество выделенных строк (`0`, если выделения нет) и путь к файлу. |
+| `ed_get_line [line]` | `OK:<base64_utf8>` | Возвращает текущую (или указанную с `1`) строку буфера в Base64 без завершающего перевода строки. |
+| `ed_get_context [before] [after]` | `OK:<start_line>|<cur_line>|<base64_utf8>` | Возвращает окно строк вокруг курсора (по умолчанию `30` до и `15` после) в Base64. |
+| `ed_insert <text>` | `OK` | Вставляет UTF-8 текст в текущую позицию курсора. |
+| `ed_insert_b64 <base64>` | `OK` | Декодирует Base64 UTF-8 текст (безопасно для многострочного кода и кавычек) и вставляет в курсор. |
+| `ed_replace_sel <text>` | `OK` | Заменяет текущее выделение на `text` (или вставляет в курсор, если выделения нет). |
+| `ed_replace_sel_b64 <base64>` | `OK` | Декодирует Base64 UTF-8 текст и заменяет выделенный фрагмент (либо вставляет в курсор). |
+| `ed_goto <line> [col]` | `OK` | Перемещает курсор на строку `line` и столбец `col` (с `1`, по умолчанию `1`) и снимает выделение. |
+
+Пример на Python (замена выделения или вставка многострочного фрагмента через Base64):
+```python
+import base64, os, socket
+
+def xc_cmd(cmd: str) -> str:
+	s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+	s.connect(os.environ.get("XC_SOCK", "/tmp/xc_latest.sock"))
+	s.sendall((cmd + "\n").encode())
+	s.shutdown(socket.SHUT_WR)
+	out = s.recv(65536).decode("utf-8", errors="replace").strip()
+	s.close()
+	return out
+
+b64 = base64.b64encode("// Вставлено плагином\n".encode("utf-8")).decode("ascii")
+xc_cmd(f"ed_replace_sel_b64 {b64}")
+```
