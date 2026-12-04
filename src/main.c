@@ -967,37 +967,17 @@ static void ctrl_sock_init(void) {
 }
 
 int g_in_sub_ui = 0;
-void ctrl_sock_handle(void) {
-	if (g_ctrl_sock_fd < 0) return;
-	int cfd = accept(g_ctrl_sock_fd, NULL, NULL);
-	if (cfd < 0) return;
-	struct timeval rtv = {0, 150000};
-	setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
-	size_t buf_cap = 65536, resp_cap = 65536;
-	char *buf = calloc(1, buf_cap);
-	char *resp = calloc(1, resp_cap);
-	if (!buf || !resp) { free(buf); free(resp); close(cfd); return; }
-	ssize_t n = 0;
-	while ((size_t)n + 1 < buf_cap) {
-		ssize_t r = read(cfd, buf + n, buf_cap - 1 - (size_t)n);
-		if (r <= 0) break;
-		n += r;
-	}
-	if (n > 0) {
-		buf[n] = '\0';
-		while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = '\0';
-		char *cmd = buf;
-		while (*cmd == ' ' || *cmd == '\t') cmd++;
-		snprintf(resp, resp_cap, "OK\n");
+static void ctrl_sock_exec_legacy(int cfd, char *cmd, char *resp, size_t resp_cap) {
+	snprintf(resp, resp_cap, "OK\n");
 		if (strncmp(cmd, "tmp_save ", 9) == 0) {
 			const char *p = cmd + 9; while (*p == ' ' || *p == '\t') p++;
 			int n = temp_panel_save_list(p);
-			snprintf(resp, sizeof(resp), (n >= 0) ? "OK:%d\n" : "ERR\n", n);
+			snprintf(resp, resp_cap, (n >= 0) ? "OK:%d\n" : "ERR\n", n);
 		} else if (strncmp(cmd, "tmp_load ", 9) == 0) {
 			const char *p = cmd + 9; while (*p == ' ' || *p == '\t') p++;
 			int n = temp_panel_load_list(p, 0);
 			if (n >= 0 && active_panel) temp_panel_open(active_panel);
-			snprintf(resp, sizeof(resp), (n >= 0) ? "OK:%d\n" : "ERR\n", n);
+			snprintf(resp, resp_cap, (n >= 0) ? "OK:%d\n" : "ERR\n", n);
 		} else if (strncmp(cmd, "tmp_add ", 8) == 0) {
 			const char *p = cmd + 8; while (*p == ' ' || *p == '\t') p++;
 			char path_buf[MAX_PATH];
@@ -1006,11 +986,11 @@ void ctrl_sock_handle(void) {
 			while (pl > 1 && path_buf[pl - 1] == '/') path_buf[--pl] = '\0';
 			int n = (pl >= 4 && strcasecmp(path_buf + pl - 4, ".lst") == 0) ? temp_panel_load_list(path_buf, 1) : temp_panel_add(path_buf);
 			if (n > 0 && active_panel) temp_panel_open(active_panel);
-			snprintf(resp, sizeof(resp), (n >= 0) ? "OK:%d\n" : "ERR\n", n);
+			snprintf(resp, resp_cap, (n >= 0) ? "OK:%d\n" : "ERR\n", n);
 		} else if (strcmp(cmd, "tmp_clear") == 0) {
 			temp_panel_clear();
 			if (active_panel && active_panel->is_temp) temp_panel_open(active_panel);
-			snprintf(resp, sizeof(resp), "OK\n");
+			snprintf(resp, resp_cap, "OK\n");
 		} else if (strcmp(cmd, "status") == 0 || strncmp(cmd, "status ", 7) == 0) {
 			const char *p = (cmd[6] == '\0') ? "" : (cmd + 7);
 			int ttl = 4, pair = 2;
@@ -1048,7 +1028,7 @@ void ctrl_sock_handle(void) {
 		} else if (strncmp(cmd, "ed_", 3) == 0) {
 			ed_sock_handle_cmd(cmd, resp, resp_cap);
 		} else if (strcmp(cmd, "ping") == 0) {
-			snprintf(resp, sizeof(resp), "PONG\n");
+			snprintf(resp, resp_cap, "PONG\n");
 		} else if (strcmp(cmd, "get_state") == 0 || strcmp(cmd, "get_paths") == 0) {
 			Panel *ap = active_panel ? active_panel : &left_panel;
 			Panel *op = (ap == &left_panel) ? &right_panel : &left_panel;
@@ -1067,7 +1047,7 @@ void ctrl_sock_handle(void) {
 			}
 			int mcnt = 0;
 			mcnt = panel_marked_count(ap);
-			snprintf(resp, sizeof(resp),
+			snprintf(resp, resp_cap,
 				"ACTIVE=%s\nLEFT_DIR=%s\nRIGHT_DIR=%s\nCURRENT_FILE=%s\nOTHER_FILE=%s\nMARKED_COUNT=%d\n",
 				(ap == &left_panel) ? "left" : "right",
 				left_panel.current_path, right_panel.current_path,
@@ -1111,11 +1091,11 @@ void ctrl_sock_handle(void) {
 					active_panel->selected = i; found = 1; break;
 				}
 			}
-			snprintf(resp, sizeof(resp), found ? "OK\n" : "NOT_FOUND\n");
+			snprintf(resp, resp_cap, found ? "OK\n" : "NOT_FOUND\n");
 		} else if (strncmp(cmd, "mark ", 5) == 0 && active_panel) {
 			const char *pat = cmd + 5; while (*pat == ' ' || *pat == '\t') pat++;
 			panel_select_mask(active_panel, pat, 1);
-			snprintf(resp, sizeof(resp), "OK:%d\n", panel_marked_count(active_panel));
+			snprintf(resp, resp_cap, "OK:%d\n", panel_marked_count(active_panel));
 		} else if (strcmp(cmd, "compare_dirs") == 0) {
 			panel_compare_dirs(&left_panel, &right_panel);
 		} else if (strcmp(cmd, "unmark_all") == 0 && active_panel) {
@@ -1125,7 +1105,7 @@ void ctrl_sock_handle(void) {
 		} else if (strncmp(cmd, "exec ", 5) == 0) {
 			int rc = system(cmd + 5);
 			reload_panels_keep_cursor();
-			snprintf(resp, sizeof(resp), "OK:%d\n", rc);
+			snprintf(resp, resp_cap, "OK:%d\n", rc);
 		} else if (strcmp(cmd, "reload") == 0) {
 			reload_panels_keep_cursor();
 		} else if (strncmp(cmd, "view ", 5) == 0) {
@@ -1141,15 +1121,133 @@ void ctrl_sock_handle(void) {
 			unsetenv("XC_DIALOG_OUT");
 			int rc = ui_try_builtin_dialog_cmd(dcmd);
 			const char *out = getenv("XC_DIALOG_OUT");
-			if (!rc) snprintf(resp, sizeof(resp), "CANCEL\n");
-			else if (out && *out) snprintf(resp, sizeof(resp), "OK:%s\n", out);
+			if (!rc) snprintf(resp, resp_cap, "CANCEL\n");
+			else if (out && *out) snprintf(resp, resp_cap, "OK:%s\n", out);
+		}
+}
+
+static void ctrl_sock_exec_one(int cfd, char *cmd, char *resp, size_t resp_cap) {
+	while (*cmd == ' ' || *cmd == '\t') cmd++;
+	snprintf(resp, resp_cap, "OK\n");
+	if (!*cmd) { resp[0] = '\0'; return; }
+	if (!strncmp(cmd, "sys.", 4)) {
+		const char *a = cmd + 4;
+		if (!strcmp(a, "ping")) snprintf(resp, resp_cap, "OK PONG\n");
+		else if (!strncmp(a, "exec ", 5)) { int rc = system(a + 5); reload_panels_keep_cursor(); snprintf(resp, resp_cap, "OK %d\n", rc); }
+		else if (!strncmp(a, "view ", 5)) ui_view_file(a + 5);
+		else if (!strncmp(a, "edit ", 5)) ui_edit_file(a + 5);
+		else snprintf(resp, resp_cap, "ERR UNKNOWN_CMD Unknown sys action\n");
+		return;
+	}
+	if (!strncmp(cmd, "ed.", 3)) { ed_sock_handle_cmd(cmd, resp, resp_cap); return; }
+	if (!strncmp(cmd, "ui.", 3)) {
+		const char *a = cmd + 3;
+		if (!strncmp(a, "dialog ", 7)) {
+			char dc[4200]; snprintf(dc, sizeof(dc), ":dialog %s", a + 7);
+			unsetenv("XC_DIALOG_OUT");
+			int rc = ui_try_builtin_dialog_cmd(dc);
+			const char *out = getenv("XC_DIALOG_OUT");
+			if (!rc) snprintf(resp, resp_cap, "CANCEL\n");
+			else if (out && *out) snprintf(resp, resp_cap, "OK %s\n", out);
+			else snprintf(resp, resp_cap, "OK\n");
+		} else if (!strcmp(a, "status") || !strncmp(a, "status ", 7)) {
+			char sc[1024]; snprintf(sc, sizeof(sc), "%s", a);
+			ctrl_sock_exec_legacy(cfd, sc, resp, resp_cap);
+		} else snprintf(resp, resp_cap, "ERR UNKNOWN_CMD Unknown ui action\n");
+		return;
+	}
+	if (!strncmp(cmd, "temp.", 5)) {
+		const char *a = cmd + 5;
+		if (!strncmp(a, "save ", 5)) { const char *p = a + 5; while (*p == ' ') p++; int c = temp_panel_save_list(p); snprintf(resp, resp_cap, c >= 0 ? "OK %d\n" : "ERR IO Failed\n", c); }
+		else if (!strncmp(a, "load ", 5)) { const char *p = a + 5; while (*p == ' ') p++; int c = temp_panel_load_list(p, 0); if (c >= 0 && active_panel) temp_panel_open(active_panel); snprintf(resp, resp_cap, c >= 0 ? "OK %d\n" : "ERR IO Failed\n", c); }
+		else if (!strncmp(a, "add ", 4)) {
+			const char *p = a + 4; while (*p == ' ') p++;
+			char pb[MAX_PATH]; snprintf(pb, sizeof(pb), "%s", p);
+			size_t pl = strlen(pb); while (pl > 1 && pb[pl - 1] == '/') pb[--pl] = '\0';
+			int c = (pl >= 4 && !strcasecmp(pb + pl - 4, ".lst")) ? temp_panel_load_list(pb, 1) : temp_panel_add(pb);
+			if (c > 0 && active_panel) temp_panel_open(active_panel);
+			snprintf(resp, resp_cap, c >= 0 ? "OK %d\n" : "ERR IO Failed\n", c);
+		} else if (!strcmp(a, "clear")) { temp_panel_clear(); if (active_panel && active_panel->is_temp) temp_panel_open(active_panel); }
+		else snprintf(resp, resp_cap, "ERR UNKNOWN_CMD Unknown temp action\n");
+		return;
+	}
+	if (!strncmp(cmd, "panel.", 6)) {
+		const char *a = cmd + 6;
+		Panel *ap = active_panel ? active_panel : &left_panel;
+		if (!strcmp(a, "list") || !strncmp(a, "list ", 5)) {
+			Panel *tp = ap;
+			if (a[4] == ' ') {
+				const char *s = a + 5; while (*s == ' ') s++;
+				if (!strcmp(s, "left")) tp = &left_panel;
+				else if (!strcmp(s, "right")) tp = &right_panel;
+				else if (!strcmp(s, "other")) tp = (ap == &left_panel) ? &right_panel : &left_panel;
+			}
+			size_t pos = (size_t)snprintf(resp, resp_cap, "OK %d\n", tp->count);
+			for (int i = 0; i < tp->count && pos + 64 < resp_cap; i++) {
+				FileEntry *fe = &tp->files[i];
+				char ft = fe->is_dir ? 'd' : (S_ISLNK(fe->mode) ? 'l' : 'f');
+				pos += (size_t)snprintf(resp + pos, resp_cap - pos, "%c\t%lld\t%lld\t%d\t%s\n",
+				                        ft, (long long)fe->size, (long long)fe->mtime, fe->is_selected ? 1 : 0, fe->name);
+			}
+		} else if (!strcmp(a, "state")) {
+			snprintf(resp, resp_cap, "OK %s|%s|%s|%d\n", (ap == &left_panel) ? "left" : "right", left_panel.current_path, right_panel.current_path, panel_marked_count(ap));
+		} else if (!strncmp(a, "cd ", 3)) change_directory(ap, a + 3);
+		else if (!strncmp(a, "cd_left ", 8)) change_directory(&left_panel, a + 8);
+		else if (!strncmp(a, "cd_right ", 9)) change_directory(&right_panel, a + 9);
+		else if (!strncmp(a, "select ", 7)) {
+			const char *t = a + 7; while (*t == ' ') t++;
+			int ok = 0;
+			for (int i = 0; i < ap->count; i++) {
+				const char *fn = ap->files[i].name, *bn = strrchr(fn, '/'); bn = bn ? bn + 1 : fn;
+				if (!strcmp(fn, t) || !strcmp(bn, t)) { ap->selected = i; ok = 1; break; }
+			}
+			snprintf(resp, resp_cap, ok ? "OK\n" : "ERR NOT_FOUND Item not found\n");
+		} else if (!strncmp(a, "mark ", 5)) {
+			const char *p = a + 5; while (*p == ' ') p++;
+			panel_select_mask(ap, p, 1); snprintf(resp, resp_cap, "OK %d\n", panel_marked_count(ap));
+		} else if (!strcmp(a, "unmark_all")) {
+			for (int i = 0; i < ap->count; i++) if (ap->files[i].is_selected) panel_toggle_mark(ap, i);
+		} else if (!strcmp(a, "compare")) panel_compare_dirs(&left_panel, &right_panel);
+		else if (!strcmp(a, "reload")) reload_panels_keep_cursor();
+		else snprintf(resp, resp_cap, "ERR UNKNOWN_CMD Unknown panel action\n");
+		return;
+	}
+	ctrl_sock_exec_legacy(cfd, cmd, resp, resp_cap);
+}
+
+void ctrl_sock_handle(void) {
+	if (g_ctrl_sock_fd < 0) return;
+	int cfd = accept(g_ctrl_sock_fd, NULL, NULL);
+	if (cfd < 0) return;
+	struct timeval rtv = {0, 150000};
+	setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
+	size_t buf_cap = 65536, resp_cap = 65536;
+	char *buf = calloc(1, buf_cap), *resp = calloc(1, resp_cap);
+	if (!buf || !resp) { free(buf); free(resp); close(cfd); return; }
+	ssize_t n = 0;
+	while ((size_t)n + 1 < buf_cap) {
+		ssize_t r = read(cfd, buf + n, buf_cap - 1 - (size_t)n);
+		if (r <= 0) break;
+		n += r;
+	}
+	if (n > 0) {
+		buf[n] = '\0';
+		char *line = buf;
+		while (line && *line) {
+			char *nl = strchr(line, '\n');
+			if (nl) *nl = '\0';
+			size_t ll = strlen(line);
+			while (ll > 0 && line[ll - 1] == '\r') line[--ll] = '\0';
+			if (ll > 0) {
+				resp[0] = '\0';
+				ctrl_sock_exec_one(cfd, line, resp, resp_cap);
+				if (resp[0] != '\0' && write(cfd, resp, strlen(resp)) < 0) {}
+			}
+			line = nl ? (nl + 1) : NULL;
 		}
 		if (!terminal_mode && !g_in_sub_ui) { clearok(stdscr, TRUE); draw_screen(); sync_refresh(); }
-		if (write(cfd, resp, strlen(resp)) < 0) {}
 	}
-	free(buf);
-	free(resp);
-	close(cfd);
+	free(buf); free(resp); close(cfd);
 }
 
 static int xc_sock_try(const char *sock_path, const char *cmd, char *out, size_t out_sz) {

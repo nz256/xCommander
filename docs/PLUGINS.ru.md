@@ -155,3 +155,45 @@ def xc_cmd(cmd: str) -> str:
 b64 = base64.b64encode("// Вставлено плагином\n".encode("utf-8")).decode("ascii")
 xc_cmd(f"ed_replace_sel_b64 {b64}")
 ```
+
+## 6. Единый протокол IPC `v2` (`<модуль>.<действие>`)
+
+Помимо команд `v1` (полностью сохранённых для обратной совместимости), `xc` поддерживает единый протокол `v2` с унифицированными пространствами имён, стандартизированными ответами и **пакетной отправкой команд (pipelining)** — несколько команд через `\n` за одно подключение к сокету.
+
+### Формат ответов
+* `OK` или `OK <данные>` — команда выполнена успешно.
+* `CANCEL` — пользователь отменил интерактивный диалог.
+* `ERR <КОД> <описание>` — ошибка (`NO_EDITOR`, `NOT_FOUND`, `OUT_OF_RANGE`, `BAD_ARGS`, `IO`, `OOM`, `UNKNOWN_CMD`).
+
+### Справочник команд `v2`
+
+| Модуль | Команда | Ответ | Описание |
+| :--- | :--- | :--- | :--- |
+| **`sys.*`** | `sys.ping` | `OK PONG` | Проверка связи с сокетом. |
+| | `sys.exec <cmd>` | `OK <exit_code>` | Выполнить команду в shell и обновить панели. |
+| | `sys.view <file>` / `sys.edit <file>` | `OK` | Открыть файл во встроенном просмотрщике (`F3`) или редакторе (`F4`). |
+| **`panel.*`** | `panel.state` | `OK <side>\|<left_dir>\|<right_dir>\|<marked>` | Активная панель (`left`/`right`), каталоги и число отмеченных файлов. |
+| | `panel.list [active\|other\|left\|right]` | `OK <count>\n<type>\t<size>\t<mtime>\t<mark>\t<name>...` | Список элементов панели в TSV (`d` — папка, `l` — ссылка, `f` — файл). |
+| | `panel.marked` | `OK <count>\n<path1>...` | Пути отмеченных файлов (или файл под курсором, если ничего не отмечено). |
+| | `panel.cd <dir>` / `cd_left` / `cd_right` | `OK` | Смена каталога в активной, левой или правой панели. |
+| | `panel.select <name>` | `OK` / `ERR NOT_FOUND ...` | Установить курсор на указанный элемент. |
+| | `panel.mark <mask>` / `panel.unmark_all` | `OK <count>` / `OK` | Отметить файлы по маске или снять выделение. |
+| | `panel.compare` / `panel.reload` | `OK` | Сравнить каталоги или перечитать панели. |
+| **`temp.*`** | `temp.add <path_or_lst>` / `temp.load` / `temp.save` / `temp.clear` | `OK <count>` / `OK` | Управление виртуальной панелью (`*.lst` или отдельные пути). |
+| **`ed.*`** | `ed.info` | `OK <line>\|<col>\|<total>\|<sel_lines>\|<path>` | Позиция курсора, число строк, выделенные строки и путь в редакторе `F4`. |
+| | `ed.line [line]` / `ed.context [before] [after]` | `OK <b64>` / `OK <start>\|<cur>\|<b64>` | Прочитать строку или окно контекста вокруг курсора в Base64. |
+| | `ed.insert [--b64] <data>` / `ed.replace_sel [--b64] <data>` | `OK` | Вставить текст или заменить выделение в редакторе (`Ctrl+Z` откат). |
+| | `ed.goto <line> [col]` | `OK` | Переместить курсор на строку и столбец (с `1`). |
+| **`ui.*`** | `ui.dialog <spec>` / `ui.status [ttl] [style] <text>` | `OK [val]` / `CANCEL` | Показать нативный `:dialog` или всплывающее статус-уведомление. |
+
+### Пример пакетного запроса (Pipelining на Python)
+```python
+import os, socket
+
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.connect(os.environ.get("XC_SOCK", "/tmp/xc_latest.sock"))
+s.sendall(b"panel.state\npanel.list active\n")
+s.shutdown(socket.SHUT_WR)
+print(s.recv(65536).decode("utf-8", errors="replace"))
+s.close()
+```
