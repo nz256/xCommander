@@ -16,6 +16,7 @@
 #include "exec.h"
 #include "input.h"
 #include "editor.h"
+#include "viewer.h"
 
 typedef struct {
 	wchar_t *text;
@@ -868,7 +869,7 @@ static void ed_draw_bars(const EditorState *ed, int height, int width) {
 
 	const char *labels[12] = {
 		"Help", "Save", ed->mark_mode ? "Unmark" : "Mark", ed->syntax_enabled ? "NoSyn" : "Syntax", ed->show_whitespace ? "NoSpc" : "Spaces",
-		"", "Search", "", ed->auto_indent ? "Ind:On" : "Ind:Of", "Quit", "Plugin", ""
+		"View", "Search", "", ed->auto_indent ? "Ind:On" : "Ind:Of", "Quit", "Plugin", ""
 	};
 	if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
 		for (int i = 0; i < 12; i++) labels[i] = "";
@@ -1176,6 +1177,7 @@ static void ed_draw(EditorState *ed, int *out_scr_y, int *out_scr_x) {
 	}
 
 	ed_draw_bars(ed, height, width);
+	ui_draw_status_toast(width);
 	*out_scr_y = 1 + (ed->cur_y - ed->top_line);
 	*out_scr_x = cursor_vcol - ed->left_col;
 	if (*out_scr_x < 0) *out_scr_x = 0;
@@ -2205,7 +2207,8 @@ int ed_sock_handle_cmd(const char *cmd, char *resp, size_t resp_sz) {
 		int bef = 30, aft = 15;
 		const char *a = strchr(sub, ' ');
 		if (a) { while (*a == ' ' || *a == '\t') a++; if (*a) sscanf(a, "%d %d", &bef, &aft); }
-		if (bef < 0) bef = 0; if (aft < 0) aft = 0;
+		if (bef < 0) bef = 0;
+		if (aft < 0) aft = 0;
 		int y0 = ed->cur_y - bef; if (y0 < 0) y0 = 0;
 		int y1 = ed->cur_y + aft; if (y1 >= ed->line_count) y1 = ed->line_count - 1;
 		size_t ucap = 49152, upos = 0; char *u8 = malloc(ucap);
@@ -2249,7 +2252,8 @@ int ed_sock_handle_cmd(const char *cmd, char *resp, size_t resp_sz) {
 	snprintf(resp, resp_sz, v2 ? "ERR UNKNOWN_CMD Unknown editor command\n" : "UNKNOWN_ED_CMD\n");
 	return 1;
 }
-void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *out_line, int *out_col) {
+int ui_edit_file_switch(const char *filepath, int start_line, int start_col, char *out_path, size_t out_path_sz, int *out_line, int *out_col) {
+	int switch_to_view = 0;
 	ed_macros_load();
 	g_in_sub_ui = 1;
 	EditorState ed;
@@ -2464,6 +2468,23 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 			touchwin(stdscr);
 			refresh();
 			continue;
+		}
+		if (ev.action == ACT_F6) {
+			if (ed.modified) {
+				curs_set(0);
+				int ans = ui_confirm_cancel("Switch to Viewer", "Save changes before switching to viewer?");
+				if (ans == 2 || ans < 0) continue;
+				if (ans == 1 && !ed_save_file(&ed)) continue;
+			}
+			if (ed.filepath[0] == '\0') {
+				curs_set(0);
+				char np[MAX_PATH] = "";
+				if (!ui_input("Save As", "Enter file name before switching to viewer:", np, sizeof(np)) || np[0] == '\0') continue;
+				snprintf(ed.filepath, sizeof(ed.filepath), "%s", np);
+				if (!ed_save_file(&ed)) continue;
+			}
+			switch_to_view = 1;
+			break;
 		}
 		if (ev.action == ACT_F11) {
 			curs_set(0);
@@ -2752,6 +2773,7 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 		}
 	}
 
+	if (out_path && out_path_sz > 0) snprintf(out_path, out_path_sz, "%s", ed.filepath);
 	if (out_line) *out_line = ed.cur_y + 1;
 	if (out_col) *out_col = ed.cur_x + 1;
 	snprintf(g_ed_last_search, sizeof(g_ed_last_search), "%s", ed.search_query);
@@ -2763,4 +2785,19 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 	ed_free(&ed);
 	g_in_sub_ui = 0;
 	touchwin(stdscr);
+	return switch_to_view;
+}
+
+void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *out_line, int *out_col) {
+	char cur_path[MAX_PATH * 2];
+	snprintf(cur_path, sizeof(cur_path), "%s", filepath ? filepath : "");
+	int line = start_line > 0 ? start_line : 1;
+	int col = start_col > 0 ? start_col : 1;
+	while (1) {
+		int sw = ui_edit_file_switch(cur_path, line, col, cur_path, sizeof(cur_path), &line, &col);
+		if (!sw) break;
+		if (!ui_view_file_ex(cur_path, line, &line)) break;
+	}
+	if (out_line) *out_line = line;
+	if (out_col) *out_col = col;
 }

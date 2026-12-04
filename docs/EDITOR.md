@@ -142,6 +142,7 @@ The editor includes a built-in keyboard macro recorder:
 ## 7. Saving, Auto-`sudo`, Terminal Output & Help
 
 * **`F2`** — save file. If write access is denied (`EACCES` / `EPERM`, e.g., `/etc/...`), the editor automatically displays a red **`sudo`** password prompt and saves through the privileged helper.
+* **`F6`** — switch seamlessly between the built-in Viewer (`6Edit` <-> `6View`) while preserving the current line (prompts to save if modified).
 * **`Shift+F2`** — Save As (save under a new filename and re-detect syntax highlighting).
 * **`Ctrl+O`** — toggle terminal output screen (like FAR Manager) and return to the editor with `Ctrl+O`.
 * **`Hold Ctrl / Shift / Alt`** — dynamic `F1..F12` bar highlights available shortcuts for the held modifier.

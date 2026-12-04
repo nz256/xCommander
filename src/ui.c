@@ -786,7 +786,7 @@ void ui_clear_expired_toast(void) {
 	g_status_toast_until = 0;
 }
 
-static void ui_draw_status_toast(int width) {
+void ui_draw_status_toast(int width) {
 	if (!g_status_toast[0]) return;
 	if (g_status_toast_until > 0 && time(NULL) >= g_status_toast_until) {
 		g_status_toast[0] = '\0';
@@ -2939,6 +2939,7 @@ void ui_editor_help(void) {
 		"  Ctrl+Sh+D / Ctrl+/ Duplicate line/block / Toggle line or block comment",
 		"  Ctrl+Shift+Up/Dn   Move current line or selected block up / down",
 		"  F2 / Shift+F2      Save file (auto sudo prompt if needed) / Save As",
+		"  F6                 Switch seamlessly between Editor and Viewer",
 		"  F7                 Find text (Case sensitive & RegExp options)",
 		"  Shift+F7           Find next match",
 		"  Ctrl+F7            Interactive Replace (Case sensitive, RegExp, \\t, \\1..\\9)",
@@ -5106,7 +5107,7 @@ done_ml:
 	for (int i = 0; i < cnt; i++) { free(hdr[i]); free(bdy[i]); }
 	delwin(win);
 	touchwin(stdscr);
-	return chs >= 0;
+	return (chs >= 0) ? (ml_to_ed ? 2 : 1) : 0;
 }
 
 int ui_confirm_cancel(const char *title, const char *msg) {

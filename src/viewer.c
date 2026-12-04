@@ -11,6 +11,7 @@
 #include "ui.h"
 #include "input.h"
 #include "viewer.h"
+#include "editor.h"
 #include "kitty_gfx.h"
 extern char g_ed_last_search[128];
 
@@ -82,7 +83,7 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 
 	const char *labels[12] = {
 		"Help", vs->wrap_mode ? "Unwrap" : "Wrap", "Quit",
-		vs->hex_mode ? "Text" : "Hex", "", "", "Search", "", "", "Quit", "Plugin", ""
+		vs->hex_mode ? "Text" : "Hex", "", "Edit", "Search", "", "", "Quit", "Plugin", ""
 	};
 	if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
 		labels[6] = "Next";
@@ -162,7 +163,7 @@ static void viewer_draw_text(const ViewerState *vs, int height, int width) {
 		while (pos < end && screen_y <= vis_rows) {
 			wchar_t wc = L'?';
 			int step = mbtowc(&wc, (const char *)(vs->data + pos), end - pos);
-			if (step <= 0 || (wc < 32 && wc != L'\t') || (wc >= 0x80 && wc <= 0x9F) || !iswprint(wc)) {
+			if (step <= 0 || (wc != L'\t' && (wc < 32 || (wc >= 0x80 && wc <= 0x9F) || !iswprint(wc)))) {
 				unsigned char b = vs->data[pos];
 				wc = (b >= 32 && b <= 126) ? (wchar_t)b : L'.';
 				step = 1;
@@ -234,11 +235,13 @@ static int viewer_search(ViewerState *vs, size_t start_off) {
 	return 0;
 }
 
-void ui_view_file(const char *filepath) {
+int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
+	int switch_to_edit = 0;
+	if (out_line) *out_line = 1;
 	FILE *f = fopen(filepath, "rb");
 	if (!f) {
 		ui_message("Error", "Cannot open file for viewing");
-		return;
+		return 0;
 	}
 	fseek(f, 0, SEEK_END);
 	long fsz = ftell(f);
@@ -257,7 +260,7 @@ void ui_view_file(const char *filepath) {
 		if (!vs.data) {
 			fclose(f);
 			ui_message("Error", "Out of memory");
-			return;
+			return 0;
 		}
 		vs.size = fread(vs.data, 1, vs.size, f);
 		vs.data[vs.size] = '\0';
@@ -287,6 +290,7 @@ void ui_view_file(const char *filepath) {
 		int total_rows = vs.hex_mode ? (int)((vs.size + 15) / 16) : vs.line_count;
 		if (total_rows < 1) total_rows = 1;
 		if (vs.top_line >= total_rows) vs.top_line = total_rows - 1;
+		if (start_line > 1 && vs.line_count > 0) { vs.top_line = start_line - 1; start_line = 0; }
 		if (vs.top_line < 0) vs.top_line = 0;
 
 		bkgd(COLOR_PAIR(1));
@@ -368,12 +372,13 @@ void ui_view_file(const char *filepath) {
 		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == height - 1) {
 			int col_w = width / 12; if (col_w < 3) col_w = 3;
 			int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
-			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_NONE, ACT_F7, ACT_NONE, ACT_NONE, ACT_F10, ACT_F11, ACT_NONE };
+			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_F6, ACT_F7, ACT_NONE, ACT_NONE, ACT_F10, ACT_F11, ACT_NONE };
 			ev.action = fk[idx];
 		}
 		if (ev.action == ACT_NONE) continue;
 		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F3 || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) break;
+		if (ev.action == ACT_F6 && !img_mode) { switch_to_edit = 1; break; }
 
 		if (ev.action == ACT_F11) {
 			ui_plugins_menu("viewer", filepath, vs.top_line + 1, vs.left_col + 1, "");
@@ -459,9 +464,21 @@ void ui_view_file(const char *filepath) {
 		}
 	}
 
+	if (out_line) *out_line = vs.top_line + 1;
 	if (kimg.valid) { kitty_gfx_clear(); kitty_gfx_free(&kimg); }
 	free(vs.line_offsets);
 	free(vs.data);
 	clearok(stdscr, TRUE);
 	touchwin(stdscr);
+	return switch_to_edit;
+}
+
+void ui_view_file(const char *filepath) {
+	char cur_path[MAX_PATH * 2];
+	snprintf(cur_path, sizeof(cur_path), "%s", filepath);
+	int line = 1, col = 1;
+	while (1) {
+		if (!ui_view_file_ex(cur_path, line, &line)) break;
+		if (!ui_edit_file_switch(cur_path, line, col, cur_path, sizeof(cur_path), &line, &col)) break;
+	}
 }
