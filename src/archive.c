@@ -402,6 +402,7 @@ int archive_create_from_panel(Panel *src) {
 	}
 
 	char full_arc[MAX_PATH * 2];
+	xc_expand_path(arc_name, arc_name, sizeof(arc_name));
 	if (arc_name[0] == '/') snprintf(full_arc, sizeof(full_arc), "%s", arc_name);
 	else if (!strcmp(src->current_path, "/")) snprintf(full_arc, sizeof(full_arc), "/%s", arc_name);
 	else snprintf(full_arc, sizeof(full_arc), "%s/%s", src->current_path, arc_name);

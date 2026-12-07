@@ -582,6 +582,7 @@ int make_directory(Panel *panel) {
 	if (strlen(dir_name) == 0) return 0;
 
 	char full_path[MAX_PATH * 2];
+	xc_expand_path(dir_name, dir_name, sizeof(dir_name));
 	if (dir_name[0] == '/') {
 		snprintf(full_path, sizeof(full_path), "%s", dir_name);
 	} else {
@@ -803,6 +804,8 @@ int delete_items(const Panel *panel) {
 	return 1;
 }
 
+static char g_prev_cd_dir[MAX_PATH] = "";
+
 static int build_run_script(char *out_path, size_t out_size, const char *workdir) {
 	snprintf(out_path, out_size, "/tmp/xc_run_%d.sh", (int)getpid());
 	FILE *out = fopen(out_path, "w");
@@ -838,6 +841,7 @@ static int build_run_script(char *out_path, size_t out_size, const char *workdir
 		}
 	}
 
+	if (g_prev_cd_dir[0]) fprintf(out, "\nexport OLDPWD=\"%s\"\n", g_prev_cd_dir);
 	fprintf(out, "\ncd \"%s\" || exit 1\n", workdir);
 	fclose(out);
 	return 1;
@@ -863,9 +867,228 @@ static void sanitize_bg_cmd(const char *cmd, char *out, size_t out_sz) {
 	}
 }
 
+static void normalize_abs_path(const char *in, char *out, size_t out_sz) {
+	char tmp[MAX_PATH * 2];
+	snprintf(tmp, sizeof(tmp), "%s", in);
+	char *parts[512];
+	int n = 0;
+	char *save = NULL;
+	for (char *tok = strtok_r(tmp, "/", &save); tok; tok = strtok_r(NULL, "/", &save)) {
+		if (strcmp(tok, ".") == 0) continue;
+		if (strcmp(tok, "..") == 0) {
+			if (n > 0) n--;
+			continue;
+		}
+		if (n < 512) parts[n++] = tok;
+	}
+	if (n == 0) {
+		snprintf(out, out_sz, "/");
+		return;
+	}
+	size_t pos = 0;
+	out[0] = '\0';
+	for (int i = 0; i < n; i++) {
+		int w = snprintf(out + pos, out_sz - pos, "/%s", parts[i]);
+		if (w < 0 || (size_t)w >= out_sz - pos) break;
+		pos += (size_t)w;
+	}
+}
+
+static void strip_line_col_suffix(char *path) {
+	struct stat st;
+	if (lstat(path, &st) == 0) return;
+	char *sl = strrchr(path, '/');
+	char *base = sl ? (sl + 1) : path;
+	char *c1 = strchr(base, ':');
+	if (!c1 || c1 == base) return;
+	const char *p = c1 + 1;
+	int digits = 0;
+	while (*p >= '0' && *p <= '9') { digits++; p++; }
+	if (digits == 0) return;
+	if (*p == ':') {
+		p++;
+		int d2 = 0;
+		while (*p >= '0' && *p <= '9') { d2++; p++; }
+		if (d2 == 0) return;
+	}
+	if (*p == '\0') *c1 = '\0';
+}
+
+static void find_best_entry_match(const char *dir, const char *target, char *out_name, size_t out_sz) {
+	out_name[0] = '\0';
+	if (!target || !target[0]) return;
+	DIR *d = opendir(dir);
+	if (!d) return;
+	struct dirent *de;
+	size_t tlen = strlen(target);
+	char ci_match[MAX_FILENAME] = "";
+	char pfx_match[MAX_FILENAME] = "";
+	while ((de = readdir(d)) != NULL) {
+		if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+		if (strcmp(de->d_name, target) == 0) {
+			snprintf(out_name, out_sz, "%s", de->d_name);
+			closedir(d);
+			return;
+		}
+		if (!ci_match[0] && strcasecmp(de->d_name, target) == 0) {
+			snprintf(ci_match, sizeof(ci_match), "%s", de->d_name);
+		}
+		if (!pfx_match[0] && strncasecmp(de->d_name, target, tlen) == 0) {
+			snprintf(pfx_match, sizeof(pfx_match), "%s", de->d_name);
+		}
+	}
+	closedir(d);
+	if (ci_match[0]) snprintf(out_name, out_sz, "%s", ci_match);
+	else if (pfx_match[0]) snprintf(out_name, out_sz, "%s", pfx_match);
+}
+
+static int try_instant_cd(const char *raw_cmd) {
+	if (!raw_cmd || !active_panel) return 0;
+	const char *p = raw_cmd;
+	while (*p == ' ' || *p == '\t') p++;
+	if (strncmp(p, "cd", 2) != 0) return 0;
+	if (p[2] != '\0' && p[2] != ' ' && p[2] != '\t') return 0;
+
+	const char *arg = p + 2;
+	while (*arg == ' ' || *arg == '\t') arg++;
+
+	char unquoted[MAX_PATH * 2];
+	size_t ulen = 0;
+	char quote = 0;
+	for (const char *s = arg; *s; s++) {
+		if (!quote && (*s == '\'' || *s == '"')) {
+			quote = *s;
+			continue;
+		}
+		if (quote && *s == quote) {
+			quote = 0;
+			continue;
+		}
+		if (!quote) {
+			if (*s == ';' || *s == '|' || *s == '&' || *s == '>' || *s == '<' ||
+			    *s == '`' || *s == '$' || *s == '*' || *s == '?' || *s == '[') {
+				return 0;
+			}
+			if (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') {
+				const char *t = s;
+				while (*t == ' ' || *t == '\t' || *t == '\r' || *t == '\n') t++;
+				if (*t != '\0') return 0;
+				break;
+			}
+		} else if (quote == '"' && (*s == '`' || *s == '$')) {
+			return 0;
+		}
+		if (*s == '\\' && quote != '\'' && s[1] != '\0') s++;
+		if (ulen + 1 < sizeof(unquoted)) unquoted[ulen++] = *s;
+	}
+	if (quote) return 0;
+	unquoted[ulen] = '\0';
+
+	char target[MAX_PATH * 2];
+	if (ulen == 0) {
+		const char *home = getenv("HOME");
+		if (!home || !*home) return 0;
+		snprintf(target, sizeof(target), "%s", home);
+	} else if (strcmp(unquoted, "-") == 0) {
+		if (g_prev_cd_dir[0] == '\0') {
+			ui_set_status_toast("cd: OLDPWD not set", 3, 86);
+			return 1;
+		}
+		snprintf(target, sizeof(target), "%s", g_prev_cd_dir);
+	} else {
+		xc_expand_path(unquoted, target, sizeof(target));
+		if (target[0] != '/') {
+			char joined[MAX_PATH * 2];
+			build_full_path(joined, sizeof(joined), active_panel->current_path, target);
+			snprintf(target, sizeof(target), "%s", joined);
+		}
+	}
+
+	size_t tlen = strlen(target);
+	while (tlen > 1 && target[tlen - 1] == '/') target[--tlen] = '\0';
+
+	char norm[MAX_PATH];
+	normalize_abs_path(target, norm, sizeof(norm));
+	strip_line_col_suffix(norm);
+
+	char saved_prev[MAX_PATH];
+	snprintf(saved_prev, sizeof(saved_prev), "%s", active_panel->current_path);
+
+	char focus_name[MAX_FILENAME] = "";
+	if (strcmp(unquoted, "..") == 0 && strcmp(saved_prev, "/") != 0) {
+		const char *sl = strrchr(saved_prev, '/');
+		if (sl && sl[1]) snprintf(focus_name, sizeof(focus_name), "%s", sl + 1);
+	}
+
+	char dest_dir[MAX_PATH];
+	snprintf(dest_dir, sizeof(dest_dir), "%s", norm);
+	char missing_tail[MAX_PATH] = "";
+	int partial = 0;
+
+	struct stat st;
+	if (stat(dest_dir, &st) == 0 && S_ISDIR(st.st_mode)) {
+		/* Exact directory hit */
+	} else if (lstat(dest_dir, &st) == 0 && !S_ISDIR(st.st_mode)) {
+		/* Exact file or symlink hit -> open parent dir and focus item */
+		char *sl = strrchr(dest_dir, '/');
+		if (sl) {
+			snprintf(focus_name, sizeof(focus_name), "%s", sl + 1);
+			if (sl == dest_dir) dest_dir[1] = '\0';
+			else *sl = '\0';
+		}
+	} else {
+		/* Walk up to the longest existing directory prefix */
+		const char *orig_sl = strrchr(norm, '/');
+		const char *orig_leaf = orig_sl ? (orig_sl + 1) : norm;
+		while (1) {
+			char *sl = strrchr(dest_dir, '/');
+			if (!sl) {
+				snprintf(dest_dir, sizeof(dest_dir), "/");
+				break;
+			}
+			if (sl == dest_dir) dest_dir[1] = '\0';
+			else *sl = '\0';
+			if (stat(dest_dir, &st) == 0 && S_ISDIR(st.st_mode)) break;
+			if (strcmp(dest_dir, "/") == 0) break;
+		}
+		size_t dlen = strlen(dest_dir);
+		if (strlen(norm) > dlen) {
+			const char *rem = norm + (dlen == 1 ? 1 : dlen + 1);
+			snprintf(missing_tail, sizeof(missing_tail), "%s", rem);
+			partial = 1;
+		}
+		find_best_entry_match(dest_dir, orig_leaf, focus_name, sizeof(focus_name));
+	}
+
+	if (access(dest_dir, R_OK | X_OK) != 0) {
+		char msg[MAX_PATH + 64];
+		snprintf(msg, sizeof(msg), "cd: permission denied: %s", dest_dir);
+		ui_set_status_toast(msg, 4, 17);
+		return 1;
+	}
+
+	if (strcmp(saved_prev, dest_dir) != 0) {
+		snprintf(g_prev_cd_dir, sizeof(g_prev_cd_dir), "%s", saved_prev);
+	}
+	active_panel->is_temp = 0;
+	active_panel->archive_file[0] = '\0';
+	active_panel->archive_dir[0] = '\0';
+	snprintf(active_panel->current_path, MAX_PATH, "%s", dest_dir);
+	snprintf(active_panel->parent_name, MAX_FILENAME, "%s", focus_name);
+	load_directory(active_panel);
+
+	if (partial && missing_tail[0]) {
+		char msg[MAX_PATH + 64];
+		snprintf(msg, sizeof(msg), "Partial cd (missing: %s)", missing_tail);
+		ui_set_status_toast(msg, 4, 86);
+	}
+	return 1;
+}
+
 void execute_system_command(const char *cmd) {
 	if (strlen(cmd) == 0) return;
 	if (ui_try_builtin_dialog_cmd(cmd)) return;
+	if (try_instant_cd(cmd)) return;
 
 	input_restore_sane();
 	if (!terminal_mode) {
@@ -1175,6 +1398,7 @@ int clipboard_paste_image(Panel *dst_panel) {
 	if (!ui_input_newfile("Paste Image (Ctrl+V)", "Save clipboard image as:", fname, sizeof(fname)) || fname[0] == '\0') return -1;
 
 	char dst[MAX_PATH * 2], qdst[MAX_PATH * 3], cmd[MAX_PATH * 4];
+	xc_expand_path(fname, fname, sizeof(fname));
 	if (fname[0] == '/') snprintf(dst, sizeof(dst), "%s", fname);
 	else build_full_path(dst, sizeof(dst), dst_panel->current_path, fname);
 	size_t pos = 0; qdst[0] = '\0';
@@ -1416,6 +1640,8 @@ int make_link_items(const Panel *src_panel, const Panel *dst_panel) {
 		}
 		if (ev.action == ACT_ENTER) {
 			if (foc == 4) break;
+			xc_expand_path(link_buf, link_buf, sizeof(link_buf));
+			if (marked <= 1) xc_expand_path(targ_buf, targ_buf, sizeof(targ_buf));
 			curs_set(0); delwin(win); win = NULL; draw_screen();
 			if (marked <= 1) {
 				if (create_one_link(targ_buf, link_buf, is_hard) != 0) ui_message("Link Error", "Failed to create link");

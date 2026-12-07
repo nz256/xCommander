@@ -2486,6 +2486,7 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 				curs_set(0);
 				char np[MAX_PATH] = "";
 				if (!ui_input("Save As", "Enter file name before switching to viewer:", np, sizeof(np)) || np[0] == '\0') continue;
+				xc_expand_path(np, np, sizeof(np));
 				snprintf(ed.filepath, sizeof(ed.filepath), "%s", np);
 				if (!ed_save_file(&ed)) continue;
 			}

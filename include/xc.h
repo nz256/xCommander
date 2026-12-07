@@ -85,4 +85,5 @@ extern int g_in_sub_ui;
 extern int g_plugin_pending;
 extern int g_ctrl_sock_fd;
 void ctrl_sock_handle(void);
+void xc_expand_path(const char *in, char *out, size_t out_sz);
 #endif

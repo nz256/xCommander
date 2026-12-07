@@ -147,8 +147,26 @@ void temp_panel_open(Panel *p) {
 	temp_panel_load_entries(p);
 }
 
+void xc_expand_path(const char *in, char *out, size_t out_sz) {
+	if (!out || out_sz == 0) return;
+	if (!in) { out[0] = '\0'; return; }
+	char tmp[MAX_PATH * 2];
+	if (in[0] == '~' && (in[1] == '/' || in[1] == '\0')) {
+		const char *home = getenv("HOME");
+		if (home && *home) {
+			snprintf(tmp, sizeof(tmp), "%s%s", home, in + 1);
+			snprintf(out, out_sz, "%s", tmp);
+			return;
+		}
+	}
+	if (in != out) snprintf(out, out_sz, "%s", in);
+}
+
 int temp_panel_add(const char *full_path) {
 	if (!full_path || !full_path[0]) return 0;
+	char exp_fp[MAX_PATH];
+	xc_expand_path(full_path, exp_fp, sizeof(exp_fp));
+	full_path = exp_fp;
 	for (int i = 0; i < g_temp_count; i++) {
 		if (strcmp(g_temp_paths[i], full_path) == 0) return 0;
 	}
@@ -168,7 +186,9 @@ void temp_panel_clear(void) {
 
 int temp_panel_save_list(const char *list_path) {
 	if (!list_path || !list_path[0]) return -1;
-	FILE *fp = fopen(list_path, "w");
+	char exp_lp[MAX_PATH];
+	xc_expand_path(list_path, exp_lp, sizeof(exp_lp));
+	FILE *fp = fopen(exp_lp, "w");
 	if (!fp) return -1;
 	int saved = 0;
 	for (int i = 0; i < g_temp_count; i++) {
@@ -183,7 +203,9 @@ int temp_panel_save_list(const char *list_path) {
 
 int temp_panel_load_list(const char *list_path, int append) {
 	if (!list_path || !list_path[0]) return -1;
-	FILE *fp = fopen(list_path, "r");
+	char exp_lp[MAX_PATH];
+	xc_expand_path(list_path, exp_lp, sizeof(exp_lp));
+	FILE *fp = fopen(exp_lp, "r");
 	if (!fp) return -1;
 	if (!append) temp_panel_clear();
 	char line[MAX_PATH + 16];
@@ -454,6 +476,9 @@ void change_directory(Panel *p, const char *dir) {
 			*sl = '\0';
 			snprintf(next_path, sizeof(next_path), "%s", tmp);
 		}
+	} else if (dir[0] == '~' && (dir[1] == '/' || dir[1] == '\0')) {
+		xc_expand_path(dir, next_path, sizeof(next_path));
+		p->parent_name[0] = '\0';
 	} else if (dir[0] == '/') {
 		snprintf(next_path, sizeof(next_path), "%s", dir);
 		p->parent_name[0] = '\0';
