@@ -53,6 +53,8 @@ make
 - `xc -h` / `--help` — show command-line help
 
 ## Key Bindings
+* **`Ctrl+Alt+R`** — manually convert EN/RU keyboard layout of selected text or the last word before the cursor (in command line, input dialogs, and F4 editor).
+* **Instant `cd`** — `cd <path/file[:line]>` switches directly without spawning a shell, focuses the target file, supports `cd -`, and falls back to the longest existing directory prefix.
 
 | Key | Action |
 | :--- | :--- |

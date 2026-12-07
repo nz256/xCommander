@@ -167,6 +167,7 @@ static KeyAction map_modified_code(int code, int mod) {
 	if (has_alt && has_ctrl) {
 		if (code == 'e' || code == 'E') return ACT_CTRL_ALT_E;
 		if (code == 'n' || code == 'N') return ACT_CTRL_ALT_N;
+		if (code == 'r' || code == 'R' || code == 1082 || code == 1050) return ACT_CTRL_ALT_R;
 	}
 	if (has_alt && !has_ctrl && code >= 32) {
 		g_mod_ch = (wchar_t)code;

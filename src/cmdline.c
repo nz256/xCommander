@@ -201,7 +201,7 @@ int cmdline_handle_edit_key(InputEvent ev, int terminal_mode) {
 		ev.action == ACT_CTRL_RIGHT || ev.action == ACT_WORD_SEL_LEFT || ev.action == ACT_WORD_SEL_RIGHT ||
 		ev.action == ACT_CTRL_B || ev.action == ACT_CTRL_F ||
 		(terminal_mode && (ev.action == ACT_LEFT || ev.action == ACT_RIGHT))));
-	int is_edit = (cmd_len > 0 && (ev.action == ACT_BACKSPACE || ev.action == ACT_DELETE || ev.action == ACT_CTRL_U || ev.action == ACT_ESC));
+	int is_edit = (cmd_len > 0 && (ev.action == ACT_BACKSPACE || ev.action == ACT_DELETE || ev.action == ACT_CTRL_U || ev.action == ACT_ESC || ev.action == ACT_CTRL_ALT_R));
 
 	if (!is_print && !is_move && !is_edit) return 0;
 
@@ -218,6 +218,18 @@ int cmdline_handle_edit_key(InputEvent ev, int terminal_mode) {
 		else if (ev.action == ACT_CTRL_RIGHT) { cmd_sel_anchor = -1; update_sel(); cmd_pos = jump_right(cmd_pos); }
 		else if (ev.action == ACT_LEFT || ev.action == ACT_CTRL_B) { cmd_sel_anchor = -1; update_sel(); if (cmd_pos > 0) cmd_pos--; }
 		else if (ev.action == ACT_RIGHT || ev.action == ACT_CTRL_F) { cmd_sel_anchor = -1; update_sel(); if (cmd_pos < cmd_len) cmd_pos++; }
+	} else if (ev.action == ACT_CTRL_ALT_R) {
+		if (cmd_sel_start >= 0 && cmd_sel_end > cmd_sel_start) {
+			xc_convert_layout_wstr(cmd_wbuf, cmd_sel_start, cmd_sel_end);
+		} else if (cmd_pos > 0) {
+			int end = cmd_pos;
+			while (end > 0 && iswspace(cmd_wbuf[end - 1])) end--;
+			int start = end;
+			while (start > 0 && !iswspace(cmd_wbuf[start - 1])) start--;
+			if (start < end) xc_convert_layout_wstr(cmd_wbuf, start, end);
+		}
+		sync_legacy_buf();
+		return 2;
 	} else if (ev.action == ACT_BACKSPACE) {
 		if (cmd_sel_start >= 0) delete_sel();
 		else if (cmd_pos > 0) { wmemmove(cmd_wbuf + cmd_pos - 1, cmd_wbuf + cmd_pos, (size_t)(cmd_len - cmd_pos + 1)); cmd_pos--; cmd_len--; }

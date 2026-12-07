@@ -7,6 +7,19 @@
 
 UiTheme g_ui_theme;
 
+void xc_convert_layout_wstr(wchar_t *buf, int start, int end) {
+	if (!buf || start >= end) return;
+	const wchar_t *en = L"qwertyuiop[]asdfghjkl;'zxcvbnm,.`QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~@#$^&";
+	const wchar_t *ru = L"йцукенгшщзхъфывапролджэячсмитьбюёЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ\"№;:?";
+	for (int i = start; i < end && buf[i] != L'\0'; i++) {
+		wchar_t c = buf[i];
+		for (int k = 0; en[k] != L'\0'; k++) {
+			if (c == en[k]) { buf[i] = ru[k]; break; }
+			if (c == ru[k]) { buf[i] = en[k]; break; }
+		}
+	}
+}
+
 void ui_theme_init_default(void) {
 	g_ui_theme.win_bg         = COLOR_PAIR(5);
 	g_ui_theme.win_border     = COLOR_PAIR(5);
@@ -184,6 +197,20 @@ int ui_tf_handle_event(UiTextField *tf, const InputEvent *ev) {
 					tf->len += (int)alen;
 				}
 			}
+		}
+		return 1;
+	}
+	if (ev->action == ACT_CTRL_ALT_R) {
+		if (tf->anchor != -1 && tf->anchor != tf->pos) {
+			int s1 = (tf->anchor < tf->pos) ? tf->anchor : tf->pos;
+			int s2 = (tf->anchor > tf->pos) ? tf->anchor : tf->pos;
+			xc_convert_layout_wstr(tf->buf, s1, s2);
+		} else if (tf->pos > 0) {
+			int end = tf->pos;
+			while (end > 0 && iswspace(tf->buf[end - 1])) end--;
+			int start = end;
+			while (start > 0 && !iswspace(tf->buf[start - 1])) start--;
+			if (start < end) xc_convert_layout_wstr(tf->buf, start, end);
 		}
 		return 1;
 	}

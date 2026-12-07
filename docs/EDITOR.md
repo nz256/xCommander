@@ -51,6 +51,7 @@ The editor automatically detects the language by file extension and highlights k
 ### Block Selection & System Clipboard
 * **`Shift+Arrows` / `Shift+Home` / `Shift+End`** — select characters, lines, or to start/end of line.
 * **`Ctrl+Shift+Arrows`** (or `Alt+Shift+Arrows`) — select whole words.
+* **`Ctrl+Alt+R`** — convert EN/RU keyboard layout of the selected text or the last word before the cursor.
 * **`Ctrl+Shift+Home` / `Ctrl+Shift+End`** — select from cursor to start/end of the entire file.
 * **`F3`** — toggle `MARK` selection mode (moving the cursor extends selection without holding `Shift`).
 * **`Alt+Shift+]`** — select inside matching brackets/quotes (press again to expand and include the brackets/quotes themselves; picks the innermost enclosing pair).

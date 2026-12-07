@@ -2519,6 +2519,32 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 			g_macro_in_modal = 1;
 			ui_plugins_menu("editor", filepath, ed.cur_y + 1, ed.cur_x + 1, sel_buf);
 			g_macro_in_modal = 0;
+		} else if (ev.action == ACT_CTRL_ALT_R) {
+			if (ed.sel_active) {
+				int sy, sx, ey, ex;
+				ed_norm_sel(&ed, &sy, &sx, &ey, &ex);
+				ed_push_undo(&ed);
+				for (int y = sy; y <= ey && y < ed.line_count; y++) {
+					EditorLine *ln = &ed.lines[y];
+					int c1 = (ed.mark_mode == 2) ? (sx < ex ? sx : ex) : ((y == sy) ? sx : 0);
+					int c2 = (ed.mark_mode == 2) ? (sx < ex ? ex : sx) : ((y == ey) ? ex : ln->len);
+					if (c1 < 0) c1 = 0;
+					if (c2 > ln->len) c2 = ln->len;
+					if (c2 > c1) xc_convert_layout_wstr(ln->text, c1, c2);
+				}
+				ed.modified = 1;
+			} else if (ed.cur_y >= 0 && ed.cur_y < ed.line_count && ed.cur_x > 0) {
+				EditorLine *ln = &ed.lines[ed.cur_y];
+				int end = (ed.cur_x <= ln->len) ? ed.cur_x : ln->len;
+				while (end > 0 && iswspace(ln->text[end - 1])) end--;
+				int start = end;
+				while (start > 0 && !iswspace(ln->text[start - 1])) start--;
+				if (start < end) {
+					ed_push_undo(&ed);
+					xc_convert_layout_wstr(ln->text, start, end);
+					ed.modified = 1;
+				}
+			}
 		} else if (ev.action == ACT_F1) {
 			curs_set(0);
 			ui_editor_help();
