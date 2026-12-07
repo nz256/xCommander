@@ -354,7 +354,13 @@ static void ed_free(EditorState *ed) {
 }
 
 static void ed_load_file(EditorState *ed, const char *filepath) {
-	snprintf(ed->filepath, sizeof(ed->filepath), "%s", filepath);
+	if (filepath && filepath[0] == '~' && (filepath[1] == '/' || filepath[1] == '\0')) {
+		const char *home = getenv("HOME");
+		snprintf(ed->filepath, sizeof(ed->filepath), "%s%s", (home && *home) ? home : "", filepath + 1);
+		filepath = ed->filepath;
+	} else {
+		snprintf(ed->filepath, sizeof(ed->filepath), "%s", filepath ? filepath : "");
+	}
 	ed->syntax = ed_detect_syntax(filepath);
 	ed->syntax_enabled = (ed->syntax != NULL) ? 1 : 0;
 	ed->auto_indent = 1;
@@ -2523,7 +2529,10 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 			snprintf(new_path, sizeof(new_path), "%s", ed.filepath);
 			if (ui_input("Save As", "Enter new file name or path:", new_path, sizeof(new_path)) && new_path[0] != '\0') {
 				char resolved[MAX_PATH];
-				if (new_path[0] != '/' && active_panel && active_panel->current_path[0] != '\0') {
+				if (new_path[0] == '~' && (new_path[1] == '/' || new_path[1] == '\0')) {
+					const char *home = getenv("HOME");
+					snprintf(resolved, sizeof(resolved), "%s%s", (home && *home) ? home : "", new_path + 1);
+				} else if (new_path[0] != '/' && active_panel && active_panel->current_path[0] != '\0') {
 					snprintf(resolved, sizeof(resolved), "%s/%s", active_panel->current_path, new_path);
 				} else {
 					snprintf(resolved, sizeof(resolved), "%s", new_path);

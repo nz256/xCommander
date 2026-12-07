@@ -265,7 +265,10 @@ int create_and_edit_file(Panel *panel) {
 	if (strlen(filename) == 0) return 0;
 
 	char full_path[MAX_PATH * 2];
-	if (filename[0] == '/') {
+	if (filename[0] == '~' && (filename[1] == '/' || filename[1] == '\0')) {
+		const char *home = getenv("HOME");
+		snprintf(full_path, sizeof(full_path), "%s%s", (home && *home) ? home : "", filename + 1);
+	} else if (filename[0] == '/') {
 		snprintf(full_path, sizeof(full_path), "%s", filename);
 	} else {
 		build_full_path(full_path, sizeof(full_path), panel->current_path, filename);
