@@ -2232,6 +2232,55 @@ int ed_sock_handle_cmd(const char *cmd, char *resp, size_t resp_sz) {
 		snprintf(resp, resp_sz, v2 ? "OK %d|%d|%s\n" : "OK:%d|%d|%s\n", y0 + 1, ed->cur_y + 1, b64);
 		free(u8); free(b64); return 1;
 	}
+	if (!strcmp(sub, "sel") || !strcmp(sub, "get_sel")) {
+		if (!ed->sel_active) {
+			snprintf(resp, resp_sz, v2 ? "OK 0|0|0|0|0|\n" : "OK:0|0|0|0|0|\n");
+			return 1;
+		}
+		int sy, sx, ey, ex;
+		ed_norm_sel(ed, &sy, &sx, &ey, &ex);
+		if (sy == ey && sx == ex) {
+			snprintf(resp, resp_sz, v2 ? "OK 0|0|0|0|0|\n" : "OK:0|0|0|0|0|\n");
+			return 1;
+		}
+		size_t ucap = 16384, upos = 0;
+		char *u8 = malloc(ucap);
+		if (!u8) { snprintf(resp, resp_sz, v2 ? "ERR OOM Out of memory\n" : "ERR\n"); return 1; }
+		for (int y = sy; y <= ey && y < ed->line_count; y++) {
+			const EditorLine *ln = &ed->lines[y];
+			int c1 = (ed->mark_mode == 2) ? (sx < ex ? sx : ex) : ((y == sy) ? sx : 0);
+			int c2 = (ed->mark_mode == 2) ? (sx < ex ? ex : sx) : ((y == ey) ? ex : ln->len);
+			if (c1 < 0) c1 = 0;
+			if (c2 > ln->len) c2 = ln->len;
+			size_t need = (size_t)(c2 > c1 ? (c2 - c1) : 0) * 4 + 8;
+			if (upos + need >= ucap) {
+				while (upos + need >= ucap) ucap *= 2;
+				char *nu = realloc(u8, ucap);
+				if (!nu) { free(u8); snprintf(resp, resp_sz, v2 ? "ERR OOM Out of memory\n" : "ERR\n"); return 1; }
+				u8 = nu;
+			}
+			if (c2 > c1) {
+				wchar_t *ws = malloc((size_t)(c2 - c1 + 1) * sizeof(wchar_t));
+				if (ws) {
+					wmemcpy(ws, ln->text + c1, (size_t)(c2 - c1));
+					ws[c2 - c1] = L'\0';
+					size_t wl = wcstombs(u8 + upos, ws, ucap - upos - 2);
+					if (wl != (size_t)-1) upos += wl;
+					free(ws);
+				}
+			}
+			if (y < ey) u8[upos++] = '\n';
+		}
+		u8[upos] = '\0';
+		size_t bcap = upos * 2 + 16;
+		char *b64 = malloc(bcap);
+		if (!b64) { free(u8); snprintf(resp, resp_sz, v2 ? "ERR OOM Out of memory\n" : "ERR\n"); return 1; }
+		ed_b64_encode((const unsigned char *)u8, upos, b64, bcap);
+		snprintf(resp, resp_sz, v2 ? "OK %d|%d|%d|%d|%d|%s\n" : "OK:%d|%d|%d|%d|%d|%s\n",
+		         sy + 1, sx + 1, ey + 1, ex + 1, ed->mark_mode, b64);
+		free(u8); free(b64);
+		return 1;
+	}
 	if (!strncmp(sub, "insert_b64 ", 11) || !strncmp(sub, "replace_sel_b64 ", 16) || !strncmp(sub, "insert ", 7) || !strncmp(sub, "replace_sel ", 12)) {
 		int rep = (sub[0] == 'r'), b64 = (strstr(sub, "_b64 ") != NULL);
 		const char *p = strchr(sub, ' ') + 1;

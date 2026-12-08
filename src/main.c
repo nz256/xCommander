@@ -1221,7 +1221,7 @@ void ctrl_sock_handle(void) {
 	if (cfd < 0) return;
 	struct timeval rtv = {0, 150000};
 	setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
-	size_t buf_cap = 65536, resp_cap = 65536;
+	size_t buf_cap = 1048576, resp_cap = 1048576;
 	char *buf = calloc(1, buf_cap), *resp = calloc(1, resp_cap);
 	if (!buf || !resp) { free(buf); free(resp); close(cfd); return; }
 	ssize_t n = 0;
@@ -1241,7 +1241,14 @@ void ctrl_sock_handle(void) {
 			if (ll > 0) {
 				resp[0] = '\0';
 				ctrl_sock_exec_one(cfd, line, resp, resp_cap);
-				if (resp[0] != '\0' && write(cfd, resp, strlen(resp)) < 0) {}
+				if (resp[0] != '\0') {
+				size_t rlen = strlen(resp), woff = 0;
+				while (woff < rlen) {
+					ssize_t wn = write(cfd, resp + woff, rlen - woff);
+					if (wn <= 0) break;
+					woff += (size_t)wn;
+				}
+			}
 			}
 			line = nl ? (nl + 1) : NULL;
 		}
