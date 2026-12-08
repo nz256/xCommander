@@ -687,15 +687,38 @@ static void run_command_to_editor(const char *cmd) {
 		refresh();
 	}
 
-	char sh_cmd[CMD_MAX_LEN + 256];
-	snprintf(sh_cmd, sizeof(sh_cmd), "( %s ) > \"%s\" 2>&1", cmd, tmp_out);
-	int chd = 0;
-	char old_cwd[MAX_PATH] = "";
-	if (active_panel && active_panel->current_path[0] && getcwd(old_cwd, sizeof(old_cwd))) {
-		if (chdir(active_panel->current_path) == 0) chd = 1;
+	char ask_sh[128] = "";
+	if (getenv("XC_SOCK")) {
+		snprintf(ask_sh, sizeof(ask_sh), "/tmp/xc_askpass_%d.sh", (int)getpid());
+		FILE *af = fopen(ask_sh, "w");
+		if (af) {
+			fputs("#!/bin/sh\nexec python3 -c 'import os,socket;s=socket.socket(socket.AF_UNIX);s.connect(os.environ[\"XC_SOCK\"]);s.sendall(b\"sudo_askpass\\n\");d=s.recv(512).decode();assert d.startswith(\"OK:\");print(d[3:],end=\"\")'\n", af);
+			fclose(af);
+			chmod(ask_sh, 0700);
+		}
 	}
-	int rc = system(sh_cmd);
-	if (chd && old_cwd[0]) { int r2 = chdir(old_cwd); (void)r2; }
+	int rc = -1;
+	pid_t cpid = fork();
+	if (cpid == 0) {
+		setsid();
+		if (active_panel && active_panel->current_path[0]) { int r2 = chdir(active_panel->current_path); (void)r2; }
+		int null_fd = open("/dev/null", O_RDONLY);
+		if (null_fd >= 0) { dup2(null_fd, STDIN_FILENO); close(null_fd); }
+		int out_fd = open(tmp_out, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+		if (out_fd >= 0) { dup2(out_fd, STDOUT_FILENO); dup2(out_fd, STDERR_FILENO); close(out_fd); }
+		if (ask_sh[0]) setenv("SUDO_ASKPASS", ask_sh, 1);
+		char wrap_cmd[CMD_MAX_LEN + 256];
+		if (ask_sh[0]) snprintf(wrap_cmd, sizeof(wrap_cmd), "sudo() { command sudo -A \"$@\"; }; %s", cmd);
+		else snprintf(wrap_cmd, sizeof(wrap_cmd), "%s", cmd);
+		execl("/bin/bash", "bash", "-c", wrap_cmd, (char *)NULL);
+		_exit(127);
+	} else if (cpid > 0) {
+		while (waitpid(cpid, &rc, WNOHANG) == 0) {
+			ctrl_sock_handle();
+			usleep(15000);
+		}
+	}
+	if (ask_sh[0]) unlink(ask_sh);
 
 	struct stat st_out;
 	int is_empty = (stat(tmp_out, &st_out) != 0 || st_out.st_size == 0);
@@ -969,7 +992,19 @@ static void ctrl_sock_init(void) {
 int g_in_sub_ui = 0;
 static void ctrl_sock_exec_legacy(int cfd, char *cmd, char *resp, size_t resp_cap) {
 	snprintf(resp, resp_cap, "OK\n");
-		if (strncmp(cmd, "tmp_save ", 9) == 0) {
+		if (strcmp(cmd, "sudo_askpass") == 0) {
+			char pwd[256];
+			if (sudo_get_password(pwd, sizeof(pwd))) {
+				snprintf(resp, resp_cap, "OK:%s\n", pwd);
+				memset(pwd, 0, sizeof(pwd));
+			} else {
+				snprintf(resp, resp_cap, "ERR\n");
+			}
+			int h, w; getmaxyx(stdscr, h, w);
+			attrset(g_ui_theme.win_bg);
+			mvprintw(h / 2, (w - 22) / 2, " Running command... ");
+			refresh();
+		} else if (strncmp(cmd, "tmp_save ", 9) == 0) {
 			const char *p = cmd + 9; while (*p == ' ' || *p == '\t') p++;
 			int n = temp_panel_save_list(p);
 			snprintf(resp, resp_cap, (n >= 0) ? "OK:%d\n" : "ERR\n", n);

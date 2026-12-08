@@ -9,7 +9,9 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include "panel.h"
+#include "sudo_helper.h"
 #include "archive.h"
+#include <errno.h>
 
 static SortMode current_sort_mode = SORT_NAME;
 static int current_sort_desc = 0;
@@ -305,6 +307,54 @@ void load_directory(Panel *p) {
 	}
 
 	DIR *d = opendir(p->current_path);
+	if (!d && (errno == EACCES || errno == EPERM)) {
+		char tmp_ls[MAX_PATH];
+		snprintf(tmp_ls, sizeof(tmp_ls), "/tmp/xc_sudols_%d_%p.txt", (int)getpid(), (void *)p);
+		if (sudo_list_dir(p->current_path, tmp_ls) == 0) {
+			FILE *lf = fopen(tmp_ls, "r");
+			if (lf) {
+				p->count = 0;
+				if (panel_ensure_capacity(p, 2) && strcmp(p->current_path, "/") != 0) {
+					strcpy(p->files[p->count].name, "..");
+					p->files[p->count].is_dir = 1;
+					p->files[p->count].is_exec = 0;
+					p->files[p->count].is_selected = 0;
+					p->count++;
+				}
+				char line[MAX_PATH + 256];
+				while (fgets(line, sizeof(line), lf)) {
+					size_t ll = strlen(line);
+					while (ll > 0 && (line[ll - 1] == '\n' || line[ll - 1] == '\r')) line[--ll] = '\0';
+					char *t1 = strchr(line, '\t'); if (!t1) continue; *t1++ = '\0';
+					char *t2 = strchr(t1, '\t');   if (!t2) continue; *t2++ = '\0';
+					char *t3 = strchr(t2, '\t');   if (!t3) continue; *t3++ = '\0';
+					char *t4 = strchr(t3, '\t');   if (!t4) continue; *t4++ = '\0';
+					if (!*t4 || strcmp(t4, ".") == 0 || strcmp(t4, "..") == 0) continue;
+					if (!g_show_hidden && t4[0] == '.') continue;
+					if (!panel_ensure_capacity(p, p->count + 1)) break;
+					FileEntry *fe = &p->files[p->count];
+					snprintf(fe->name, MAX_FILENAME, "%s", t4);
+					fe->full_path[0] = '\0';
+					fe->is_selected = 0;
+					fe->dir_size_known = 0;
+					fe->size = (off_t)strtoll(t1, NULL, 10);
+					fe->mode = (mode_t)strtoul(t2, NULL, 16);
+					fe->mtime = (time_t)strtoll(t3, NULL, 10);
+					fe->is_dir = (strcmp(line, "directory") == 0 || S_ISDIR(fe->mode)) ? 1 : 0;
+					fe->is_exec = (!fe->is_dir && (fe->mode & (S_IXUSR | S_IXGRP | S_IXOTH))) ? 1 : 0;
+					p->count++;
+				}
+				fclose(lf);
+				unlink(tmp_ls);
+				goto finalize_dir_load;
+			}
+		}
+		unlink(tmp_ls);
+		if (same_dir && p->count > 0) {
+			free(marked_names); free(sized_names); free(sized_vals);
+			return;
+		}
+	}
 	if (!d) {
 		strcpy(p->current_path, "/");
 		d = opendir("/");
@@ -356,7 +406,8 @@ void load_directory(Panel *p) {
 	}
 	closedir(d);
 
-		current_sort_mode = p->sort_mode;
+finalize_dir_load:
+	current_sort_mode = p->sort_mode;
 	current_sort_desc = p->sort_desc;
 	qsort(p->files, p->count, sizeof(FileEntry), compare_entries);
 
@@ -492,9 +543,19 @@ void change_directory(Panel *p, const char *dir) {
 	}
 
 	struct stat st;
-	if (stat(next_path, &st) == 0 && S_ISDIR(st.st_mode) && access(next_path, R_OK | X_OK) == 0) {
+	int st_rc = stat(next_path, &st);
+	if (st_rc == 0 && S_ISDIR(st.st_mode) && access(next_path, R_OK | X_OK) == 0) {
 		snprintf(p->current_path, MAX_PATH, "%s", next_path);
 		load_directory(p);
+	} else if ((st_rc == 0 && S_ISDIR(st.st_mode)) || (st_rc != 0 && (errno == EACCES || errno == EPERM))) {
+		char tmp_ls[MAX_PATH];
+		snprintf(tmp_ls, sizeof(tmp_ls), "/tmp/xc_sudochk_%d_%p.txt", (int)getpid(), (void *)p);
+		if (sudo_list_dir(next_path, tmp_ls) == 0) {
+			unlink(tmp_ls);
+			snprintf(p->current_path, MAX_PATH, "%s", next_path);
+			load_directory(p);
+		}
+		unlink(tmp_ls);
 	}
 }
 

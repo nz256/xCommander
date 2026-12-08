@@ -137,3 +137,42 @@ int sudo_write_from_temp(const char *tmp_path, const char *dst_path) {
 	}
 	return 0;
 }
+
+
+int sudo_list_dir(const char *dir_path, const char *out_tmp_file) {
+	const char *sh_code =
+		"d=\"$1\"; out=\"$2\"; [ -d \"$d\" ] || exit 1; : > \"$out\" || exit 1; "
+		"for f in \"$d\"/* \"$d\"/.[!.]* \"$d\"/..?*; do "
+		"[ -e \"$f\" ] || [ -L \"$f\" ] || continue; "
+		"b=\"${f##*/}\"; "
+		"line=$(stat -L -c '%F\t%s\t%f\t%Y' -- \"$f\" 2>/dev/null || stat -c '%F\t%s\t%f\t%Y' -- \"$f\" 2>/dev/null) || continue; "
+		"printf '%s\t%s\\n' \"$line\" \"$b\" >> \"$out\"; "
+		"done";
+	const char *argv[6] = { "sh", "-c", sh_code, "xc_ls", dir_path, out_tmp_file };
+	const char *argv_z[7] = { argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], NULL };
+	return sudo_run_argv(argv_z);
+}
+
+
+int sudo_get_password(char *out, size_t cap) {
+	if (!out || cap == 0) return 0;
+	if (g_sudo_has_pass && g_sudo_pass[0] != '\0') {
+		snprintf(out, cap, "%s", g_sudo_pass);
+		return 1;
+	}
+	for (int attempt = 0; attempt < 3; attempt++) {
+		char pwd[256];
+		if (!prompt_sudo_password(pwd, sizeof(pwd))) return 0;
+		const char *chk[2] = { "true", NULL };
+		if (exec_sudo_pipe(chk, pwd) == 0) {
+			snprintf(g_sudo_pass, sizeof(g_sudo_pass), "%s", pwd);
+			g_sudo_has_pass = 1;
+			snprintf(out, cap, "%s", pwd);
+			memset(pwd, 0, sizeof(pwd));
+			return 1;
+		}
+		memset(pwd, 0, sizeof(pwd));
+		ui_message("Authentication Failed", "Incorrect sudo password");
+	}
+	return 0;
+}
