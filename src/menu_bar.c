@@ -45,7 +45,7 @@ MenuBarAction ui_top_menu(void) {
 
 	MItem items[5][6] = {
 		{ {"Sort by Name", 'N', L'т', "Ctrl+F3", MB_L_NAME}, {"Sort by Ext", 'E', L'у', "Ctrl+F4", MB_L_EXT}, {"Sort by Time", 'T', L'е', "Ctrl+F5", MB_L_TIME}, {"Sort by Size", 'S', L'ы', "Ctrl+F6", MB_L_SIZE}, {"Drive / Bookmarks", 'D', L'в', "Alt+F1", MB_L_DRIVE}, {NULL,0,0,NULL,0} },
-		{ {"Attributes / Time", 'A', L'ф', "Ctrl+A", MB_F_ATTRS}, {"Folder Size", 'F', L'а', "F3", MB_F_DIRSIZE}, {"Find Files...", 'I', L'ш', "Alt+F7", MB_F_FIND}, {"Pack Archive...", 'P', L'з', "Shift+F1", MB_F_PACK}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0} },
+		{ {"Attributes / Time", 'A', L'ф', "Ctrl+A", MB_F_ATTRS}, {"Folder Size", 'F', L'а', "F3", MB_F_DIRSIZE}, {"Find Files...", 'I', L'ш', "Alt+F7", MB_F_FIND}, {"Pack Archive...", 'P', L'з', "Shift+F1", MB_F_PACK}, {"Wipe (Secure Delete)", 'W', L'ц', "Ctrl+Alt+Shift+F8", MB_F_WIPE}, {NULL,0,0,NULL,0} },
 		{ {"Compare Dirs", 'C', L'с', "", MB_C_COMPARE}, {"Temporary Panel", 'T', L'е', "Alt+F1/0", MB_C_TMPPANEL}, {"Swap Panels", 'S', L'ы', "Ctrl+U", MB_C_SWAP}, {"User Menu", 'U', L'г', "F2", MB_C_USERMENU}, {"File associations", 'A', L'ф', "", MB_C_ASSOC}, {NULL,0,0,NULL,0} },
 		{ {col_lbl, 'C', L'с', "Alt+F12", MB_O_COLORIZE}, {hid_lbl, 'H', L'р', "", MB_O_HIDDEN}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0} },
 		{ {"Sort by Name", 'N', L'т', "Ctrl+F3", MB_R_NAME}, {"Sort by Ext", 'E', L'у', "Ctrl+F4", MB_R_EXT}, {"Sort by Time", 'T', L'е', "Ctrl+F5", MB_R_TIME}, {"Sort by Size", 'S', L'ы', "Ctrl+F6", MB_R_SIZE}, {"Drive / Bookmarks", 'D', L'в', "Alt+F2", MB_R_DRIVE}, {NULL,0,0,NULL,0} }
@@ -67,7 +67,18 @@ MenuBarAction ui_top_menu(void) {
 		}
 
 		int cnt = 0; while (cnt < 6 && items[cat][cnt].lbl) cnt++;
-		int dw = 34, dh = cnt + 2, dx = cat_x[cat];
+		int max_lbl = 18, max_key = 9;
+		for (int i = 0; i < cnt; i++) {
+			int ll = (int)strlen(items[cat][i].lbl);
+			int kl = items[cat][i].key ? (int)strlen(items[cat][i].key) : 0;
+			if (ll > max_lbl) max_lbl = ll;
+			if (kl > max_key) max_key = kl;
+		}
+		int lbl_w = max_lbl + 2;
+		int dw = lbl_w + max_key + 4;
+		if (dw < 34) { lbl_w += (34 - dw); dw = 34; }
+		if (dw > w) dw = w;
+		int dh = cnt + 2, dx = cat_x[cat];
 		if (dx + dw > w) dx = (w > dw) ? (w - dw) : 0;
 
 		WINDOW *drop = newwin(dh, dw, 1, dx);
@@ -79,9 +90,9 @@ MenuBarAction ui_top_menu(void) {
 			int h_at = (i == sel) ? COLOR_PAIR(15) : COLOR_PAIR(4);
 			wattrset(drop, b_at);
 			mvwaddch(drop, 1 + i, 1, ' ');
-			draw_hk_label(drop, 1 + i, 2, items[cat][i].lbl, items[cat][i].hk, b_at, h_at, 21);
+			draw_hk_label(drop, 1 + i, 2, items[cat][i].lbl, items[cat][i].hk, b_at, h_at, lbl_w);
 			wattrset(drop, b_at);
-			mvwprintw(drop, 1 + i, 23, "%9s ", items[cat][i].key);
+			mvwprintw(drop, 1 + i, 2 + lbl_w, "%*s ", max_key, items[cat][i].key ? items[cat][i].key : "");
 		}
 		wnoutrefresh(stdscr); wnoutrefresh(drop); doupdate();
 

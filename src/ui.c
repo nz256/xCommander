@@ -332,7 +332,10 @@ void draw_fkey_bar(int y, int width) {
 		"Help", "UserMn", "View", "Edit", "Copy", "RenMov",
 		"MkFold", "Delete", "ConfMn", "Quit", "Plugin", ""
 	};
-	if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
+	if (g_mod_ctrl && g_mod_alt && g_mod_shift) {
+		for (int k = 0; k < 12; k++) labels[k] = "";
+		labels[7] = "Wipe!";
+	} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
 		labels[0] = "Left";
 		labels[1] = "Right";
 		labels[2] = "ToOth";
@@ -2853,6 +2856,7 @@ void ui_help(void) {
 		"  Shift+F5 / F6      Copy / Rename in-place (Down / [v]: subdirs & history)",
 		"  Alt+F6             Make symbolic (ln -s) or hard (ln) link",
 		"  F7 / F8 / Sh+F8    MkDir / Trash / Permanent Delete (with progress bar)",
+		"  Ctrl+Alt+Shift+F8  Wipe (1-pass urandom 4KB-padded + longer random rename)",
 		"  Ctrl+A             File attributes, owner & timestamps (chmod/chown/time)",
 		"  Auto sudo          Red password prompt on EACCES/EPERM (F2/F5-F8/Alt+F6/Ctrl+A)",
 		"  Ctrl+G             Apply command to selected items (macros: !.! !~ !. !: !/)",

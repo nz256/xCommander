@@ -804,6 +804,179 @@ int delete_items(const Panel *panel) {
 	return 1;
 }
 
+
+static void wipe_sync_parent_dir(const char *path) {
+	char dir[MAX_PATH * 2];
+	snprintf(dir, sizeof(dir), "%s", path);
+	char *sl = strrchr(dir, '/');
+	if (!sl) return;
+	if (sl == dir) dir[1] = '\0'; else *sl = '\0';
+	int dfd = open(dir, O_RDONLY | O_DIRECTORY);
+	if (dfd >= 0) { fsync(dfd); close(dfd); }
+}
+
+static int wipe_rename_longer(const char *full_path, char *out_path, size_t out_sz) {
+	const char *sl = strrchr(full_path, '/');
+	const char *base = sl ? (sl + 1) : full_path;
+	size_t dlen = sl ? (size_t)(sl - full_path) : 0;
+	size_t blen = strlen(base);
+	size_t nlen = blen + 16;
+	if (nlen < 32) nlen = 32;
+	if (nlen > 240) nlen = 240;
+	static const char alnum[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+	int ufd = open("/dev/urandom", O_RDONLY);
+	unsigned char rnd[256];
+	if (ufd >= 0) { if (read(ufd, rnd, nlen) < 0) {} close(ufd); }
+	else { for (size_t i = 0; i < nlen; i++) rnd[i] = (unsigned char)(rand() & 0xff); }
+	char rname[256];
+	for (size_t i = 0; i < nlen; i++) rname[i] = alnum[rnd[i] % 62];
+	rname[nlen] = '\0';
+	if (sl) snprintf(out_path, out_sz, "%.*s/%s", (int)dlen, full_path, rname);
+	else snprintf(out_path, out_sz, "%s", rname);
+	if (rename(full_path, out_path) != 0) {
+		snprintf(out_path, out_sz, "%s", full_path);
+		return -1;
+	}
+	wipe_sync_parent_dir(out_path);
+	return 0;
+}
+
+static int wipe_single_file(const char *path, off_t orig_size) {
+	off_t target = orig_size > 0 ? (((orig_size + 4095) / 4096) * 4096) : 4096;
+	int fd = open(path, O_WRONLY);
+	if (fd < 0) return -1;
+	int ufd = open("/dev/urandom", O_RDONLY);
+	unsigned char buf[65536];
+	off_t written = 0;
+	int err = 0;
+	while (written < target) {
+		size_t chunk = (target - written > (off_t)sizeof(buf)) ? sizeof(buf) : (size_t)(target - written);
+		if (ufd >= 0) {
+			ssize_t r = read(ufd, buf, chunk);
+			if (r <= 0) { for (size_t i = 0; i < chunk; i++) buf[i] = (unsigned char)(rand() & 0xff); }
+		} else {
+			for (size_t i = 0; i < chunk; i++) buf[i] = (unsigned char)(rand() & 0xff);
+		}
+		ssize_t w = write(fd, buf, chunk);
+		if (w <= 0) { err = -1; break; }
+		written += (off_t)w;
+		if (g_prog) {
+			g_prog->done_bytes += (off_t)w;
+			if (progress_update(g_prog, path, NULL, written, target, 0)) { err = -2; break; }
+		}
+	}
+	if (ufd >= 0) close(ufd);
+	fsync(fd);
+	if (err == 0) { if (ftruncate(fd, 0) != 0) {} fsync(fd); }
+	close(fd);
+	if (err != 0) return err;
+	char ren[MAX_PATH * 2];
+	wipe_rename_longer(path, ren, sizeof(ren));
+	if (g_prog) g_prog->done_files++;
+	int rc = unlink(ren);
+	wipe_sync_parent_dir(ren);
+	return rc;
+}
+
+static int wipe_recursive(const char *target_path) {
+	struct stat st;
+	if (lstat(target_path, &st) != 0) return -1;
+	if (S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode)) {
+		DIR *d = opendir(target_path);
+		if (!d) return -1;
+		struct dirent *entry;
+		while ((entry = readdir(d)) != NULL) {
+			if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+			char child[MAX_PATH * 2];
+			snprintf(child, sizeof(child), "%s/%s", target_path, entry->d_name);
+			int rc = wipe_recursive(child);
+			if (rc != 0) { closedir(d); return rc; }
+		}
+		closedir(d);
+		char ren[MAX_PATH * 2];
+		wipe_rename_longer(target_path, ren, sizeof(ren));
+		if (g_prog) {
+			g_prog->done_files++;
+			if (progress_update(g_prog, ren, NULL, 0, 0, 0)) return -2;
+		}
+		int rc = rmdir(ren);
+		wipe_sync_parent_dir(ren);
+		return rc;
+	} else if (S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode)) {
+		return wipe_single_file(target_path, st.st_size);
+	} else {
+		char ren[MAX_PATH * 2];
+		wipe_rename_longer(target_path, ren, sizeof(ren));
+		if (g_prog) {
+			g_prog->done_files++;
+			if (progress_update(g_prog, ren, NULL, 0, 0, 0)) return -2;
+		}
+		int rc = unlink(ren);
+		wipe_sync_parent_dir(ren);
+		return rc;
+	}
+}
+
+int wipe_items(const Panel *panel) {
+	if (!panel || panel->count == 0) return 0;
+	int marked = panel_marked_count(panel);
+	if (marked == 0) {
+		const FileEntry *item = &panel->files[panel->selected];
+		if (strcmp(item->name, "..") == 0) return 0;
+		char prompt[MAX_FILENAME + 112];
+		snprintf(prompt, sizeof(prompt), "WIPE \"%s\" with random data? (Irreversible!)", item->name);
+		if (!ui_confirm("Wipe (Ctrl+Shift+Alt+F8)", prompt)) return 0;
+		char full_path[MAX_PATH * 2];
+		build_full_path(full_path, sizeof(full_path), panel->current_path, item->name);
+		if (is_protected_path(full_path)) {
+			ui_message("Protected", "Refusing to wipe protected system/home path");
+			return -1;
+		}
+		UiProgress prog;
+		progress_open(&prog, "Wiping (urandom)", 1);
+		progress_scan_path(&prog, full_path);
+		g_prog = &prog;
+		int wr = prog.cancelled ? -2 : wipe_recursive(full_path);
+		g_prog = NULL;
+		progress_close(&prog);
+		if (wr == -2) return 1;
+		if (wr != 0) { ui_message("Error", "Failed to wipe item"); return -1; }
+		return 1;
+	}
+	char prompt[112];
+	snprintf(prompt, sizeof(prompt), "WIPE %d selected items with random data? (Irreversible!)", marked);
+	if (!ui_confirm("Wipe Group (Ctrl+Shift+Alt+F8)", prompt)) return 0;
+	UiProgress prog;
+	progress_open(&prog, "Wiping Group (urandom)", 1);
+	for (int i = 0; i < panel->count && !prog.cancelled; i++) {
+		if (!panel->files[i].is_selected || strcmp(panel->files[i].name, "..") == 0) continue;
+		char fp[MAX_PATH * 2];
+		build_full_path(fp, sizeof(fp), panel->current_path, panel->files[i].name);
+		progress_scan_path(&prog, fp);
+	}
+	g_prog = &prog;
+	for (int i = 0; i < panel->count && !prog.cancelled; i++) {
+		if (!panel->files[i].is_selected || strcmp(panel->files[i].name, "..") == 0) continue;
+		char full_path[MAX_PATH * 2];
+		build_full_path(full_path, sizeof(full_path), panel->current_path, panel->files[i].name);
+		if (is_protected_path(full_path)) {
+			g_prog = NULL; progress_close(&prog);
+			ui_message("Protected", "Refusing to wipe protected system/home path");
+			return -1;
+		}
+		int wr = wipe_recursive(full_path);
+		if (wr == -2) break;
+		if (wr != 0) {
+			g_prog = NULL; progress_close(&prog);
+			ui_message("Error", "Error wiping selected items");
+			return -1;
+		}
+	}
+	g_prog = NULL;
+	progress_close(&prog);
+	return 1;
+}
+
 static char g_prev_cd_dir[MAX_PATH] = "";
 
 static int build_run_script(char *out_path, size_t out_size, const char *workdir) {

@@ -22,7 +22,7 @@ A fast, lightweight dual-pane terminal file manager for Linux inspired by FAR Ma
   - `Alt+F11` / `Ctrl+L`: Multiline Script History (Run / Edit in built-in editor / Delete)
   - Hold `Alt` / `Ctrl` / `Shift` to dynamically switch the 12-button bottom F-bar.
 - **Inline History Autosuggest & Command-to-Editor Output**: Typing in the command line opens a live prefix-matching history popup from the 1st character (`Up`/`Down` navigate, `Right`/click fill, `Esc` dismiss); press `Shift+Enter` to run a command and open its output directly in the built-in `F4` editor.
-- **Progress Dialogs with Speed, ETA & Cancel Confirmation**: Live two-bar progress window (`F5` Copy, `F6` Move, `F8` Trash, `Shift+F8` Permanent Delete) showing `MB/s`, `ETA`, and interactive `Esc` abort confirmation.
+- **Progress Dialogs with Speed, ETA & Cancel Confirmation**: Live two-bar progress window (`F5` Copy, `F6` Move, `F8` Trash, `Shift+F8` Permanent Delete, `Ctrl+Alt+Shift+F8` Wipe) showing `MB/s`, `ETA`, and interactive `Esc` abort confirmation.
 - **Smart Clipboard & Native Terminal Scrollback**: URI-list file, clipboard image/screenshot (`image/png`), and text copy/paste (`Ctrl+C` / `Ctrl+X` / `Ctrl+V`), multiline script paste dialog, quick prefix search (`Alt+<char>` with auto EN/RU layout), live-filtered Help (`F1`), and full shell toggle (`Ctrl+O`) with automatic mouse release for native wheel scrolling and text selection.
 
 ## Build & Run
@@ -88,6 +88,7 @@ make
 | `Shift+F5` / `Shift+F6` | Copy / Rename single file in-place (prefills filename only; group unchanged) |
 | `Shift+F1` / `Alt+F5` | Pack selected items to archive (`.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst`, `.7z`) |
 | `F7` / `F8` / `Shift+F8` | Create directory / Move to system Trash (or delete in archive) / Permanent delete |
+| `Ctrl+Alt+Shift+F8` | Wipe (secure delete: 1-pass `/dev/urandom` rounded up to 4 KB blocks + longer random rename) |
 | `Ctrl+A` | File attributes, permissions, owner & timestamps dialog (`chmod`, `chown`, `mtime`/`atime`, recursive) |
 | `Ctrl+G` | Apply shell command to each selected file/dir (`!.!`, `!~`, `!.`, `!:`, `!/` FAR macros, persistent last command) |
 | `Ctrl+I` | Toggle FAR-style Info Panel (recursive folder stats with `Esc` cancel, permissions, disk info) |
