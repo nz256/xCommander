@@ -32,6 +32,8 @@ The editor automatically detects the language by file extension and highlights k
 
 * **`F4`** (inside editor) — toggle syntax highlighting on/off.
 * **`F5`** — toggle visible whitespace characters (spaces `·`, tabs `→`, line endings).
+* **`Shift+F5`** (`TabMod`) — configure indentation mode (**Tabs** vs **Spaces**), tab width (`2`, `4`, `8`), or batch-convert existing indentation across the entire file (`Tabs -> Spaces` / `Spaces -> Tabs`); auto-detected on file open and persisted in `~/.config/xcommander/editor.conf`.
+* **`F8`** (`CodePg`) — switch or convert file code page (`Reopen` raw bytes in another encoding or `Convert` text for saving with `F2`; customizable list in `~/.config/xcommander/encodings` + `Custom...`).
 * **`Insert`** — toggle Insert (`INS`) / Overwrite (`OVR`) mode.
 * **`F9`** — toggle auto-indent on `Enter` (`Ind:On` / `Ind:Of`).
 

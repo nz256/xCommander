@@ -211,6 +211,8 @@ typedef struct {
 	int modified;
 	int overwrite_mode;
 	int auto_indent;
+	int use_spaces;
+	int tab_width;
 	int show_whitespace;
 	int syntax_enabled;
 	const SyntaxLang *syntax;
@@ -355,6 +357,104 @@ static void ed_free(EditorState *ed) {
 	ed_clear_redo(ed);
 }
 
+
+static void ed_indent_prefs_load(int *use_spaces, int *tab_width) {
+	*use_spaces = 0; *tab_width = 4;
+	const char *home = getenv("HOME");
+	if (!home || !*home) return;
+	char p[512];
+	snprintf(p, sizeof(p), "%s/.config/xcommander/editor.conf", home);
+	FILE *f = fopen(p, "r");
+	if (!f) return;
+	char line[128];
+	while (fgets(line, sizeof(line), f)) {
+		int v = 0;
+		if (sscanf(line, "use_spaces=%d", &v) == 1) *use_spaces = (v != 0);
+		else if (sscanf(line, "tab_width=%d", &v) == 1 && (v == 2 || v == 4 || v == 8)) *tab_width = v;
+	}
+	fclose(f);
+}
+
+static void ed_indent_prefs_save(int use_spaces, int tab_width) {
+	const char *home = getenv("HOME");
+	if (!home || !*home) return;
+	char dir[512], p[512];
+	snprintf(dir, sizeof(dir), "%s/.config/xcommander", home);
+	mkdir(dir, 0755);
+	snprintf(p, sizeof(p), "%s/editor.conf", dir);
+	FILE *f = fopen(p, "w");
+	if (f) {
+		fprintf(f, "use_spaces=%d\ntab_width=%d\n", use_spaces ? 1 : 0, tab_width);
+		fclose(f);
+	}
+}
+
+static void ed_detect_indent_style(EditorState *ed) {
+	int def_spc = 0, def_tw = 4;
+	ed_indent_prefs_load(&def_spc, &def_tw);
+	ed->use_spaces = def_spc;
+	ed->tab_width = def_tw;
+	const char *bn = strrchr(ed->filepath, '/');
+	bn = bn ? (bn + 1) : ed->filepath;
+	if (strcasecmp(bn, "Makefile") == 0 || strcasecmp(bn, "GNUmakefile") == 0) {
+		ed->use_spaces = 0; return;
+	}
+	int tab_lines = 0, spc_lines = 0, min_spc = 8;
+	int lim = ed->line_count < 120 ? ed->line_count : 120;
+	for (int i = 0; i < lim; i++) {
+		const EditorLine *ln = &ed->lines[i];
+		if (ln->len == 0) continue;
+		if (ln->text[0] == L'\t') tab_lines++;
+		else if (ln->text[0] == L' ') {
+			int sc = 0;
+			while (sc < ln->len && ln->text[sc] == L' ') sc++;
+			if (sc < ln->len && sc >= 2) {
+				spc_lines++;
+				if (sc < min_spc) min_spc = sc;
+			}
+		}
+	}
+	if (tab_lines > spc_lines && tab_lines >= 2) ed->use_spaces = 0;
+	else if (spc_lines > tab_lines && spc_lines >= 2) {
+		ed->use_spaces = 1;
+		if (min_spc == 2 || min_spc == 4 || min_spc == 8) ed->tab_width = min_spc;
+	}
+}
+
+static void ed_convert_indent_all(EditorState *ed, int to_spaces) {
+	int tw = ed->tab_width > 0 ? ed->tab_width : 4;
+	ed_push_undo(ed);
+	for (int y = 0; y < ed->line_count; y++) {
+		EditorLine *ln = &ed->lines[y];
+		if (ln->len == 0) continue;
+		int lead = 0, vcol = 0;
+		while (lead < ln->len && (ln->text[lead] == L' ' || ln->text[lead] == L'\t')) {
+			vcol += (ln->text[lead] == L'\t') ? (tw - (vcol % tw)) : 1;
+			lead++;
+		}
+		if (lead == 0) continue;
+		int new_lead = to_spaces ? vcol : (vcol / tw + (vcol % tw));
+		int rest = ln->len - lead;
+		wchar_t *nb = malloc((size_t)(new_lead + rest + 1) * sizeof(wchar_t));
+		if (!nb) continue;
+		int p = 0;
+		if (to_spaces) {
+			for (int k = 0; k < vcol; k++) nb[p++] = L' ';
+		} else {
+			for (int k = 0; k < vcol / tw; k++) nb[p++] = L'\t';
+			for (int k = 0; k < vcol % tw; k++) nb[p++] = L' ';
+		}
+		if (rest > 0) wmemcpy(nb + p, ln->text + lead, (size_t)rest);
+		nb[p + rest] = L'\0';
+		free(ln->text);
+		ln->text = nb;
+		ln->len = p + rest;
+		ln->cap = p + rest + 1;
+	}
+	ed->use_spaces = to_spaces ? 1 : 0;
+	ed->modified = 1;
+}
+
 static void ed_load_file(EditorState *ed, const char *filepath) {
 	if (filepath && filepath[0] == '~' && (filepath[1] == '/' || filepath[1] == '\0')) {
 		const char *home = getenv("HOME");
@@ -366,6 +466,7 @@ static void ed_load_file(EditorState *ed, const char *filepath) {
 	ed->syntax = ed_detect_syntax(filepath);
 	ed->syntax_enabled = (ed->syntax != NULL) ? 1 : 0;
 	ed->auto_indent = 1;
+	ed_indent_prefs_load(&ed->use_spaces, &ed->tab_width);
 	FILE *f = fopen(filepath, "rb");
 	if (!f) {
 		ed_insert_line(ed, 0, L"", 0);
@@ -424,6 +525,7 @@ static void ed_load_file(EditorState *ed, const char *filepath) {
 	}
 	free(raw);
 	if (ed->line_count == 0) ed_insert_line(ed, 0, L"", 0);
+	ed_detect_indent_style(ed);
 	if (ed->syntax == &SYNTAX_LANGS[4] && ed->line_count > 0 && ed->lines[0].len > 2 &&
 	    ed->lines[0].text[0] == L'#' && ed->lines[0].text[1] == L'!') {
 		if (wcsstr(ed->lines[0].text, L"python")) ed->syntax = &SYNTAX_LANGS[1];
@@ -870,7 +972,7 @@ static void ed_draw_bars(const EditorState *ed, int height, int width) {
 	}
 
 	char right_info[128];
-	snprintf(right_info, sizeof(right_info), "[%s] [%s]  Ln %d/%d  Col %d  U+%04X  %s ", (ed->syntax && ed->syntax_enabled) ? ed->syntax->name : "Plain", ed->encoding[0] ? ed->encoding : "UTF-8",
+	snprintf(right_info, sizeof(right_info), "[%s] [%s] [%s:%d]  Ln %d/%d  Col %d  U+%04X  %s ", (ed->syntax && ed->syntax_enabled) ? ed->syntax->name : "Plain", ed->encoding[0] ? ed->encoding : "UTF-8", ed->use_spaces ? "SPC" : "TAB", ed->tab_width > 0 ? ed->tab_width : 4,
 		ed->cur_y + 1, ed->line_count, ed->cur_x + 1,
 		(unsigned int)cur_ch, ed->overwrite_mode ? "OVR" : "INS");
 
@@ -905,6 +1007,7 @@ static void ed_draw_bars(const EditorState *ed, int height, int width) {
 	} else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
 		for (int i = 0; i < 12; i++) labels[i] = "";
 		labels[1] = "SaveAs";
+		labels[4] = "TabMod";
 		labels[6] = "Next";
 	} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
 		for (int i = 0; i < 12; i++) labels[i] = "";
@@ -1119,7 +1222,7 @@ static void ed_draw(EditorState *ed, int *out_scr_y, int *out_scr_x) {
 	if (ed->cur_y >= 0 && ed->cur_y < ed->line_count) {
 		const EditorLine *cln = &ed->lines[ed->cur_y];
 		for (int i = 0; i < ed->cur_x && i < cln->len; i++) {
-			cursor_vcol += (cln->text[i] == L'\t') ? (4 - (cursor_vcol % 4)) : 1;
+			cursor_vcol += (cln->text[i] == L'\t') ? ((ed->tab_width > 0 ? ed->tab_width : 4) - (cursor_vcol % (ed->tab_width > 0 ? ed->tab_width : 4))) : 1;
 		}
 	}
 	if (cursor_vcol < ed->left_col) ed->left_col = cursor_vcol;
@@ -1129,7 +1232,7 @@ static void ed_draw(EditorState *ed, int *out_scr_y, int *out_scr_x) {
 		const EditorLine *cln = &ed->lines[ed->cur_y];
 		int end_vcol = 0;
 		for (int i = 0; i < ed->sel_end_x && i < cln->len; i++) {
-			end_vcol += (cln->text[i] == L'\t') ? (4 - (end_vcol % 4)) : 1;
+			end_vcol += (cln->text[i] == L'\t') ? ((ed->tab_width > 0 ? ed->tab_width : 4) - (end_vcol % (ed->tab_width > 0 ? ed->tab_width : 4))) : 1;
 		}
 		if (end_vcol + 2 > ed->left_col + width) {
 			int shift = (end_vcol + 2) - width;
@@ -1164,7 +1267,7 @@ static void ed_draw(EditorState *ed, int *out_scr_y, int *out_scr_x) {
 		int vcol = 0;
 		for (int i = 0; i < ln->len; i++) {
 			wchar_t wc = ln->text[i];
-			int cw = (wc == L'\t') ? (4 - (vcol % 4)) : 1;
+			int cw = (wc == L'\t') ? ((ed->tab_width > 0 ? ed->tab_width : 4) - (vcol % (ed->tab_width > 0 ? ed->tab_width : 4))) : 1;
 			int is_sel = ed_is_selected(ed, line_idx, i);
 			int is_pair = ((line_idx == m_y1 && i == m_x1) || (line_idx == m_y2 && i == m_x2));
 			attr_t tok_attr = toks ? (attr_t)ed_token_attr(toks[i]) : (attr_t)COLOR_PAIR(1);
@@ -1260,12 +1363,17 @@ static void ed_insert_newline(EditorState *ed) {
 		}
 	}
 
+	int tw = ed->tab_width > 0 ? ed->tab_width : 4;
+	int add_chars = extra_tab ? (ed->use_spaces ? tw : 1) : 0;
 	int tail_len = ln->len - ed->cur_x;
-	int new_ind = indent + extra_tab;
+	int new_ind = indent + add_chars;
 	wchar_t *new_buf = malloc((size_t)(new_ind + (split_brace ? 0 : tail_len) + 16) * sizeof(wchar_t));
 	if (!new_buf) return;
 	if (indent > 0) wmemcpy(new_buf, ln->text, (size_t)indent);
-	if (extra_tab) new_buf[indent] = L'\t';
+	if (add_chars > 0) {
+		if (ed->use_spaces) { for (int k = 0; k < add_chars; k++) new_buf[indent + k] = L' '; }
+		else new_buf[indent] = L'\t';
+	}
 	if (!split_brace && tail_len > 0) wmemcpy(new_buf + new_ind, ln->text + ed->cur_x, (size_t)tail_len);
 	new_buf[new_ind + (split_brace ? 0 : tail_len)] = L'\0';
 
@@ -1371,20 +1479,23 @@ static void ed_indent_lines(EditorState *ed, int dir) {
 	ed_push_undo(ed);
 	for (int y = first_line; y <= last_line; y++) {
 		EditorLine *ln = &ed->lines[y];
+		int tw = ed->tab_width > 0 ? ed->tab_width : 4;
 		if (dir > 0) {
 			if (ln->len == 0 && first_line != last_line) continue;
-			ed_line_ensure(ln, ln->len + 1);
-			wmemmove(ln->text + 1, ln->text, (size_t)(ln->len + 1));
-			ln->text[0] = L'\t';
-			ln->len++;
-			if (y == ed->cur_y) ed->cur_x++;
-			if (ed->sel_active && y == ed->sel_start_y && ed->sel_start_x > 0) ed->sel_start_x++;
-			if (ed->sel_active && y == ed->sel_end_y && ed->sel_end_x > 0) ed->sel_end_x++;
+			int add = ed->use_spaces ? tw : 1;
+			ed_line_ensure(ln, ln->len + add);
+			wmemmove(ln->text + add, ln->text, (size_t)(ln->len + 1));
+			if (ed->use_spaces) { for (int k = 0; k < add; k++) ln->text[k] = L' '; }
+			else ln->text[0] = L'\t';
+			ln->len += add;
+			if (y == ed->cur_y) ed->cur_x += add;
+			if (ed->sel_active && y == ed->sel_start_y && ed->sel_start_x > 0) ed->sel_start_x += add;
+			if (ed->sel_active && y == ed->sel_end_y && ed->sel_end_x > 0) ed->sel_end_x += add;
 		} else {
 			int rm = 0;
 			if (ln->len > 0 && ln->text[0] == L'\t') rm = 1;
 			else {
-				while (rm < 4 && rm < ln->len && ln->text[rm] == L' ') rm++;
+				while (rm < tw && rm < ln->len && ln->text[rm] == L' ') rm++;
 			}
 			if (rm > 0) {
 				wmemmove(ln->text, ln->text + rm, (size_t)(ln->len - rm + 1));
@@ -2494,7 +2605,7 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 				int col_w = width / 12; if (col_w < 3) col_w = 3;
 				int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
 				const KeyAction fk[12] = {
-					ACT_F1, g_mod_shift ? ACT_SHIFT_F2 : ACT_F2, ACT_F3, ACT_F4, ACT_F5,
+					ACT_F1, g_mod_shift ? ACT_SHIFT_F2 : ACT_F2, ACT_F3, ACT_F4, g_mod_shift ? ACT_SHIFT_F5 : ACT_F5,
 					ACT_F6, ACT_F7, g_mod_alt ? ACT_ALT_F8 : ACT_F8, ACT_F9, ACT_F10, ACT_F11, ACT_F12
 				};
 				ev.action = fk[idx];
@@ -2506,7 +2617,7 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 				int target_vcol = ed.left_col + ev.mouse_x;
 				int vcol = 0, cx = 0;
 				while (cx < ln->len && vcol < target_vcol) {
-					vcol += (ln->text[cx] == L'\t') ? (4 - (vcol % 4)) : 1;
+					vcol += (ln->text[cx] == L'\t') ? ((ed.tab_width > 0 ? ed.tab_width : 4) - (vcol % (ed.tab_width > 0 ? ed.tab_width : 4))) : 1;
 					cx++;
 				}
 				int my0 = ed.cur_y, mx0 = ed.cur_x;
@@ -2910,12 +3021,45 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 			ed_push_undo(&ed);
 			if (ed.sel_active) ed_delete_selection(&ed);
 			else ed_delete_char(&ed);
+		} else if (ev.action == ACT_SHIFT_F5) {
+			curs_set(0);
+			const char *m_items[6] = {
+				"Indent with Tabs (\\t)",
+				"Indent with Spaces",
+				"Tab Width: 2",
+				"Tab Width: 4",
+				"Tab Width: 8",
+				ed.use_spaces ? "Convert Spaces -> Tabs (file)" : "Convert Tabs -> Spaces (file)"
+			};
+			char title[64], picked[64] = "";
+			snprintf(title, sizeof(title), "Indentation [%s:%d]", ed.use_spaces ? "SPC" : "TAB", ed.tab_width > 0 ? ed.tab_width : 4);
+			int isel = ed.use_spaces ? 1 : 0;
+			if (ui_dialog_menu_at(title, m_items, 6, isel, picked, sizeof(picked))) {
+				if (strncmp(picked, "Indent with Tabs", 16) == 0) { ed.use_spaces = 0; ed_indent_prefs_save(ed.use_spaces, ed.tab_width); }
+				else if (strncmp(picked, "Indent with Spaces", 18) == 0) { ed.use_spaces = 1; ed_indent_prefs_save(ed.use_spaces, ed.tab_width); }
+				else if (strcmp(picked, "Tab Width: 2") == 0) { ed.tab_width = 2; ed_indent_prefs_save(ed.use_spaces, ed.tab_width); }
+				else if (strcmp(picked, "Tab Width: 4") == 0) { ed.tab_width = 4; ed_indent_prefs_save(ed.use_spaces, ed.tab_width); }
+				else if (strcmp(picked, "Tab Width: 8") == 0) { ed.tab_width = 8; ed_indent_prefs_save(ed.use_spaces, ed.tab_width); }
+				else if (strncmp(picked, "Convert ", 8) == 0) {
+					ed_convert_indent_all(&ed, !ed.use_spaces);
+					ed_indent_prefs_save(ed.use_spaces, ed.tab_width);
+				}
+			}
 		} else if (ev.action == ACT_TAB) {
 			if (ed.sel_active) {
 				ed_indent_lines(&ed, 1);
 			} else {
 				ed_push_undo(&ed);
-				ed_insert_char(&ed, L'\t');
+				if (ed.use_spaces) {
+					int tw = ed.tab_width > 0 ? ed.tab_width : 4;
+					int vcol = 0;
+					const EditorLine *cln = &ed.lines[ed.cur_y];
+					for (int k = 0; k < ed.cur_x && k < cln->len; k++) vcol += (cln->text[k] == L'\t') ? (tw - (vcol % tw)) : 1;
+					int nsp = tw - (vcol % tw);
+					for (int k = 0; k < nsp; k++) ed_insert_char(&ed, L' ');
+				} else {
+					ed_insert_char(&ed, L'\t');
+				}
 			}
 		} else if (ev.action == ACT_SHIFT_TAB) {
 			ed_indent_lines(&ed, -1);
