@@ -27,6 +27,7 @@ int ui_dialog_input(const char *title, const char *prompt, char *out_buf, size_t
 int ui_dialog_image(const char *title, const char *img_path, int req_fmt, int req_w, int req_h, const char **btns, int count, char *out_buf, size_t out_sz);
 int ui_dialog_buttons(const char *title, const char *text, const char **btns, int count, char *out_buf, size_t out_sz);
 int ui_dialog_menu(const char *title, const char **items, int count, char *out_buf, size_t out_sz);
+int ui_dialog_menu_at(const char *title, const char **items, int count, int initial_sel, char *out_buf, size_t out_sz);
 void ui_dialog_box(const char *title, const char *text);
 int ui_input(const char *title, const char *prompt, char *buf, int max_len);
 int ui_input_path(const char *title, const char *prompt, char *buf, int max_len);

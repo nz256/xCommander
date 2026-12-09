@@ -16,6 +16,7 @@
 #include "exec.h"
 #include "input.h"
 #include "editor.h"
+#include "encoding.h"
 #include "viewer.h"
 
 typedef struct {
@@ -199,6 +200,7 @@ static int ed_token_attr(unsigned char tok) {
 
 typedef struct {
 	char filepath[MAX_PATH * 2];
+	char encoding[32];
 	EditorLine *lines;
 	int line_count;
 	int line_cap;
@@ -386,6 +388,13 @@ static void ed_load_file(EditorState *ed, const char *filepath) {
 	size_t n = fread(raw, 1, (size_t)fsz, f);
 	fclose(f);
 	raw[n] = '\0';
+	if (!ed->encoding[0]) encoding_detect(raw, n, ed->encoding, sizeof(ed->encoding));
+	char *utf8_raw = NULL; size_t utf8_len = 0;
+	if (strcasecmp(ed->encoding, "UTF-8") != 0 && encoding_convert(ed->encoding, "UTF-8", raw, n, &utf8_raw, &utf8_len)) {
+		free(raw);
+		raw = utf8_raw;
+		n = utf8_len;
+	}
 
 	size_t start = 0;
 	for (size_t i = 0; i <= n; i++) {
@@ -435,6 +444,8 @@ static int ed_save_file(EditorState *ed) {
 		ui_message("Save Error", "Cannot open file for writing");
 		return 0;
 	}
+	if (strcasecmp(ed->encoding, "UTF-8-BOM") == 0) fwrite("\xEF\xBB\xBF", 1, 3, f);
+	const char *save_enc = (ed->encoding[0] && strcasecmp(ed->encoding, "UTF-8-BOM") != 0) ? ed->encoding : "UTF-8";
 	for (int i = 0; i < ed->line_count; i++) {
 		EditorLine *ln = &ed->lines[i];
 		if (ln->len > 0 && ln->text) {
@@ -442,11 +453,22 @@ static int ed_save_file(EditorState *ed) {
 			char *mb = malloc(max_b);
 			if (mb) {
 				size_t written = wcstombs(mb, ln->text, max_b - 1);
-				if (written != (size_t)-1) fwrite(mb, 1, written, f);
+				if (written != (size_t)-1) {
+					if (strcasecmp(save_enc, "UTF-8") != 0) {
+						char *out_b = NULL; size_t out_l = 0;
+						if (encoding_convert("UTF-8", save_enc, mb, written, &out_b, &out_l)) {
+							fwrite(out_b, 1, out_l, f); free(out_b);
+						} else fwrite(mb, 1, written, f);
+					} else fwrite(mb, 1, written, f);
+				}
 				free(mb);
 			}
 		}
-		if (i + 1 < ed->line_count) fputc('\n', f);
+		if (i + 1 < ed->line_count) {
+			if (strcasecmp(save_enc, "UTF-16LE") == 0) fwrite("\n\0", 1, 2, f);
+			else if (strcasecmp(save_enc, "UTF-16BE") == 0) fwrite("\0\n", 1, 2, f);
+			else fputc('\n', f);
+		}
 	}
 	fclose(f);
 	if (use_sudo) {
@@ -848,7 +870,7 @@ static void ed_draw_bars(const EditorState *ed, int height, int width) {
 	}
 
 	char right_info[128];
-	snprintf(right_info, sizeof(right_info), "[%s]  Ln %d/%d  Col %d  U+%04X  %s ", (ed->syntax && ed->syntax_enabled) ? ed->syntax->name : "Plain",
+	snprintf(right_info, sizeof(right_info), "[%s] [%s]  Ln %d/%d  Col %d  U+%04X  %s ", (ed->syntax && ed->syntax_enabled) ? ed->syntax->name : "Plain", ed->encoding[0] ? ed->encoding : "UTF-8",
 		ed->cur_y + 1, ed->line_count, ed->cur_x + 1,
 		(unsigned int)cur_ch, ed->overwrite_mode ? "OVR" : "INS");
 
@@ -875,7 +897,7 @@ static void ed_draw_bars(const EditorState *ed, int height, int width) {
 
 	const char *labels[12] = {
 		"Help", "Save", ed->mark_mode ? "Unmark" : "Mark", ed->syntax_enabled ? "NoSyn" : "Syntax", ed->show_whitespace ? "NoSpc" : "Spaces",
-		"View", "Search", "", ed->auto_indent ? "Ind:On" : "Ind:Of", "Quit", "Plugin", ""
+		"View", "Search", "CodePg", ed->auto_indent ? "Ind:On" : "Ind:Of", "Quit", "Plugin", ""
 	};
 	if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
 		for (int i = 0; i < 12; i++) labels[i] = "";
@@ -2644,6 +2666,52 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 				char rmsg[64];
 				snprintf(rmsg, sizeof(rmsg), "Replaced %d occurrence(s)", cnt);
 				ui_message("Replace", rmsg);
+			}
+		} else if (ev.action == ACT_F8) {
+			curs_set(0);
+			char picked[32] = "";
+			if (encoding_ui_select(ed.encoding, picked, sizeof(picked))) {
+				int do_reopen = 0;
+				if (ed.filepath[0]) {
+					const char *acts[2] = { "Reopen file in this encoding", "Convert text for saving (F2)" };
+					char act_buf[64] = "";
+					if (ui_dialog_menu("Apply Encoding", acts, 2, act_buf, sizeof(act_buf))) {
+						do_reopen = (strncmp(act_buf, "Reopen", 6) == 0);
+						if (do_reopen && ed.modified && !ui_confirm("Discard Changes", "Discard unsaved changes and reopen from disk?")) continue;
+					} else continue;
+				}
+				if (do_reopen) {
+					int sy = ed.cur_y, sx = ed.cur_x, st = ed.top_line;
+					char fp_copy[MAX_PATH * 2];
+					snprintf(fp_copy, sizeof(fp_copy), "%s", ed.filepath);
+					ed_free(&ed);
+					memset(&ed, 0, sizeof(ed));
+					snprintf(ed.encoding, sizeof(ed.encoding), "%s", picked);
+					ed_load_file(&ed, fp_copy);
+					ed.cur_y = (sy < ed.line_count) ? sy : (ed.line_count - 1);
+					ed.cur_x = sx; ed.top_line = st;
+				} else {
+					size_t lossy = 0;
+					for (int li = 0; li < ed.line_count; li++) {
+						EditorLine *ln = &ed.lines[li];
+						if (ln->len > 0 && ln->text) {
+							size_t mb_cap = (size_t)ln->len * 4 + 4;
+							char *mb = malloc(mb_cap);
+							if (mb) {
+								size_t wl = wcstombs(mb, ln->text, mb_cap - 1);
+								if (wl != (size_t)-1) lossy += encoding_count_lossy(picked, mb, wl);
+								free(mb);
+							}
+						}
+					}
+					if (lossy > 0) {
+						char wmsg[160];
+						snprintf(wmsg, sizeof(wmsg), "%zu character(s) do not exist in %s and will become '?'. Convert anyway?", lossy, picked);
+						if (!ui_confirm("Encoding Warning", wmsg)) continue;
+					}
+					snprintf(ed.encoding, sizeof(ed.encoding), "%s", picked);
+					ed.modified = 1;
+				}
 			}
 		} else if (ev.action == ACT_F5) {
 			ed.show_whitespace = !ed.show_whitespace;

@@ -11,13 +11,17 @@
 #include "ui.h"
 #include "input.h"
 #include "viewer.h"
+#include "encoding.h"
 #include "editor.h"
 #include "kitty_gfx.h"
 extern char g_ed_last_search[128];
 
 typedef struct {
+	unsigned char *raw_data;
+	size_t raw_size;
 	unsigned char *data;
 	size_t size;
+	char encoding[32];
 	size_t *line_offsets;
 	int line_count;
 	int top_line;
@@ -66,8 +70,9 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 	if (pct > 100) pct = 100;
 	if (vs->size == 0) pct = 100;
 
-	char right_info[96];
-	snprintf(right_info, sizeof(right_info), "%s | %s | %zu B | %d%% ",
+	char right_info[128];
+	snprintf(right_info, sizeof(right_info), "%s | %s | %s | %zu B | %d%% ",
+		vs->encoding[0] ? vs->encoding : "UTF-8",
 		vs->hex_mode ? "HEX" : "TEXT",
 		vs->wrap_mode ? "Wrap" : "NoWrap",
 		vs->size, pct);
@@ -83,7 +88,7 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 
 	const char *labels[12] = {
 		"Help", vs->wrap_mode ? "Unwrap" : "Wrap", "Quit",
-		vs->hex_mode ? "Text" : "Hex", "", "Edit", "Search", "", "", "Quit", "Plugin", ""
+		vs->hex_mode ? "Text" : "Hex", "", "Edit", "Search", "CodePg", "", "Quit", "Plugin", ""
 	};
 	if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
 		labels[6] = "Next";
@@ -252,20 +257,30 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 	ViewerState vs;
 	memset(&vs, 0, sizeof(vs));
 	snprintf(vs.search_query, sizeof(vs.search_query), "%s", g_ed_last_search);
-	vs.size = (size_t)fsz;
+	vs.raw_size = (size_t)fsz;
 	vs.wrap_mode = 1;
 
-	if (vs.size > 0) {
-		vs.data = malloc(vs.size + 1);
-		if (!vs.data) {
+	if (vs.raw_size > 0) {
+		vs.raw_data = malloc(vs.raw_size + 1);
+		if (!vs.raw_data) {
 			fclose(f);
 			ui_message("Error", "Out of memory");
 			return 0;
 		}
-		vs.size = fread(vs.data, 1, vs.size, f);
-		vs.data[vs.size] = '\0';
+		vs.raw_size = fread(vs.raw_data, 1, vs.raw_size, f);
+		vs.raw_data[vs.raw_size] = '\0';
 	}
 	fclose(f);
+	encoding_detect((const char *)vs.raw_data, vs.raw_size, vs.encoding, sizeof(vs.encoding));
+	char *conv_buf = NULL; size_t conv_len = 0;
+	if (vs.raw_size > 0 && strcasecmp(vs.encoding, "UTF-8") != 0 && encoding_convert(vs.encoding, "UTF-8", (const char *)vs.raw_data, vs.raw_size, &conv_buf, &conv_len)) {
+		vs.data = (unsigned char *)conv_buf;
+		vs.size = conv_len;
+	} else {
+		vs.data = malloc(vs.raw_size + 1);
+		if (vs.data) { if (vs.raw_size > 0) memcpy(vs.data, vs.raw_data, vs.raw_size); vs.data[vs.raw_size] = 0; }
+		vs.size = vs.raw_size;
+	}
 
 	for (size_t i = 0; i < vs.size && i < 512; i++) {
 		if (vs.data[i] == 0) { vs.hex_mode = 1; break; }
@@ -372,7 +387,7 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == height - 1) {
 			int col_w = width / 12; if (col_w < 3) col_w = 3;
 			int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
-			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_F6, ACT_F7, ACT_NONE, ACT_NONE, ACT_F10, ACT_F11, ACT_NONE };
+			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_F6, ACT_F7, ACT_F8, ACT_NONE, ACT_F10, ACT_F11, ACT_NONE };
 			ev.action = fk[idx];
 		}
 		if (ev.action == ACT_NONE) continue;
@@ -384,6 +399,19 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 			ui_plugins_menu("viewer", filepath, vs.top_line + 1, vs.left_col + 1, "");
 		} else if (ev.action == ACT_F1) {
 			ui_help();
+		} else if (ev.action == ACT_F8 && !img_mode) {
+			char picked[32] = "";
+			if (encoding_ui_select(vs.encoding, picked, sizeof(picked))) {
+				char *cb = NULL; size_t cl = 0;
+				if (encoding_convert(picked, "UTF-8", (const char *)vs.raw_data, vs.raw_size, &cb, &cl)) {
+					free(vs.data);
+					vs.data = (unsigned char *)cb;
+					vs.size = cl;
+					snprintf(vs.encoding, sizeof(vs.encoding), "%s", picked);
+					vs.hex_mode = 0;
+					viewer_index_lines(&vs);
+				}
+			}
 		} else if (ev.action == ACT_F2) {
 			vs.wrap_mode = !vs.wrap_mode;
 			vs.left_col = 0;
@@ -467,6 +495,7 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 	if (out_line) *out_line = vs.top_line + 1;
 	if (kimg.valid) { kitty_gfx_clear(); kitty_gfx_free(&kimg); }
 	free(vs.line_offsets);
+	free(vs.raw_data);
 	free(vs.data);
 	clearok(stdscr, TRUE);
 	touchwin(stdscr);

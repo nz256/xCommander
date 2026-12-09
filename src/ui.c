@@ -1425,6 +1425,10 @@ int ui_dialog_buttons(const char *title, const char *text, const char **btns, in
 }
 
 int ui_dialog_menu(const char *title, const char **items, int count, char *out_buf, size_t out_sz) {
+	return ui_dialog_menu_at(title, items, count, 0, out_buf, out_sz);
+}
+
+int ui_dialog_menu_at(const char *title, const char **items, int count, int initial_sel, char *out_buf, size_t out_sz) {
 	if (!items || count <= 0 || !out_buf || out_sz == 0) return 0;
 	if (!title || !title[0]) title = "Select";
 
@@ -1451,7 +1455,7 @@ int ui_dialog_menu(const char *title, const char **items, int count, char *out_b
 	int vis = (count < max_vis) ? count : max_vis;
 	int box_h = vis + 2;
 	int start_y = (height - box_h) / 2, start_x = (width - box_w) / 2;
-	int sel = 0, top = 0, res = 0;
+	int sel = (initial_sel >= 0 && initial_sel < count) ? initial_sel : 0, top = 0, res = 0;
 
 	if (g_dialog_overlay) {
 		FILE *tty_out = fopen("/dev/tty", "w");
@@ -2849,6 +2853,7 @@ void ui_help(void) {
 		"  File Associations  ~/.config/xcommander/assoc (Enter / F3 / F4 rules; F9->Commands)",
 		"  Ctrl+I             Toggle Info Panel (dir size, Git branch, perms, disk)",
 		"  F3                 View file (Text/Hex, Kitty PNG/JPG/WebP/RGB/RGBA) or dir size",
+		"                       F8 in F3/F4: Switch / convert code page (~/.config/xcommander/encodings)",
 		"                       Image F3: +/-/0 Zoom, Arrows Pan, F4 Toggle Hex",
 		"  F4                 Built-in TUI Editor (F1 help; Ctrl+. / Ctrl+M macros)",
 		"  Shift+F4           Create new file in Editor (Down / [v]: history & dir files)",
@@ -2935,6 +2940,7 @@ void ui_editor_help(void) {
 		"  Del / BkSp         Delete selected block (or char)",
 		"  F4                 Toggle syntax highlighting on/off",
 		"  F5                 Toggle visible whitespace (spaces, tabs, EOL)",
+		"  F8                 Select / convert file code page (Reopen or Convert for F2)",
 		"",
 		"=== 3. EDITING, SEARCH & FILE CONTROL ===",
 		"  Enter              Split line (with auto-indent if enabled)",
