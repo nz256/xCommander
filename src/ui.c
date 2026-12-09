@@ -4473,9 +4473,9 @@ int ui_cmd_history(CmdHistoryEntry *hist, int *hist_count, char *out_cmd, size_t
 		werase(win);
 		draw_win_box(win);
 		if (flen > 0) {
-			mvwprintw(win, 0, 2, " Command History (Alt+F8) [%d/%d] Filter: %s ", mcnt, *hist_count, filter);
+			mvwprintw(win, 0, 2, " Command History (Alt+F8 / Ctrl+H) [%d/%d] Filter: %s ", mcnt, *hist_count, filter);
 		} else {
-			mvwprintw(win, 0, 2, " Command History (Alt+F8) [%d] (type to filter) ", *hist_count);
+			mvwprintw(win, 0, 2, " Command History (Alt+F8 / Ctrl+H) [%d] (type to filter) ", *hist_count);
 		}
 
 		if (mcnt == 0) {
@@ -4804,9 +4804,9 @@ int ui_file_history(FileHistoryEntry *hist, int *hist_count, char *out_path, siz
 		werase(win);
 		draw_win_box(win);
 		if (flen > 0) {
-			mvwprintw(win, 0, 2, " File History (Alt+F11) [%d/%d] Filter: %s ", mcnt, *hist_count, filter);
+			mvwprintw(win, 0, 2, " File History (Alt+F9) [%d/%d] Filter: %s ", mcnt, *hist_count, filter);
 		} else {
-			mvwprintw(win, 0, 2, " File History (Alt+F11) [%d] (type to filter) ", *hist_count);
+			mvwprintw(win, 0, 2, " File History (Alt+F9) [%d] (type to filter) ", *hist_count);
 		}
 
 		if (mcnt == 0) {
@@ -5002,7 +5002,7 @@ int ui_multiline_history(char *out_script, size_t out_size) {
 
 		werase(win);
 		draw_win_box(win);
-		mvwprintw(win, 0, 2, " Multiline History (Alt+H) [%d/%d] ", sel + 1, cnt);
+		mvwprintw(win, 0, 2, " Multiline History (Alt+F11 / Ctrl+L) [%d/%d] ", sel + 1, cnt);
 
 		for (int i = 0; i < lh && (top + i) < cnt; i++) {
 			int idx = top + i;
