@@ -25,11 +25,11 @@ extern int g_ed_last_regex;
 #include <wctype.h>
 #include "exec.h"
 
-#define MAX_FIND_RESULTS 2048
+#define MAX_FIND_RESULTS 500000
 
 typedef struct {
-	char rel_path[MAX_PATH];
-	char full_path[MAX_PATH * 2];
+	char *rel_path;
+	char *full_path;
 	off_t size;
 	int is_dir;
 	int match_line;
@@ -136,9 +136,12 @@ static void find_add_result(FindCtx *ctx, const char *rel, const char *full, off
 		ctx->items = ni;
 		ctx->cap = nc;
 	}
+	char *rp = strdup(rel ? rel : "");
+	char *fp = strdup(full ? full : "");
+	if (!rp || !fp) { free(rp); free(fp); return; }
 	FindResult *r = &ctx->items[ctx->count++];
-	snprintf(r->rel_path, sizeof(r->rel_path), "%s", rel);
-	snprintf(r->full_path, sizeof(r->full_path), "%s", full);
+	r->rel_path = rp;
+	r->full_path = fp;
 	r->size = sz;
 	r->is_dir = is_dir;
 	r->match_line = mline;
@@ -411,7 +414,12 @@ int ui_find_files(const char *start_dir, char *out_path, size_t out_sz) {
 			else if (btn_focus == 3) ev.action = ACT_INSERT_NAME;
 			else if (btn_focus == 4) {
 				temp_panel_clear();
-				for (int k = 0; k < ctx.count; k++) temp_panel_add(ctx.items[k].full_path);
+				const char **plist = malloc((size_t)(ctx.count > 0 ? ctx.count : 1) * sizeof(char *));
+				if (plist) {
+					for (int k = 0; k < ctx.count; k++) plist[k] = ctx.items[k].full_path;
+					temp_panel_add_bulk(plist, ctx.count);
+					free(plist);
+				}
 				ret_code = 3; break;
 			}
 			else break;
@@ -422,7 +430,12 @@ int ui_find_files(const char *start_dir, char *out_path, size_t out_sz) {
 			else if (btn_focus == 3) ev.action = ACT_INSERT_NAME;
 			else if (btn_focus == 4) {
 				temp_panel_clear();
-				for (int k = 0; k < ctx.count; k++) temp_panel_add(ctx.items[k].full_path);
+				const char **plist = malloc((size_t)(ctx.count > 0 ? ctx.count : 1) * sizeof(char *));
+				if (plist) {
+					for (int k = 0; k < ctx.count; k++) plist[k] = ctx.items[k].full_path;
+					temp_panel_add_bulk(plist, ctx.count);
+					free(plist);
+				}
 				ret_code = 3; break;
 			}
 			else if (btn_focus == 5) break;
@@ -434,6 +447,8 @@ int ui_find_files(const char *start_dir, char *out_path, size_t out_sz) {
 		if (ev.action == ACT_F3 && !cur->is_dir) { ui_view_file(cur->full_path); touchwin(win); }
 		if (ev.action == ACT_F4 && !cur->is_dir) { ui_edit_file_at(cur->full_path, cur->match_line, 1); touchwin(win); }
 	}
-	delwin(win); touchwin(stdscr); free(ctx.items);
+	delwin(win); touchwin(stdscr);
+	for (int k = 0; k < ctx.count; k++) { free(ctx.items[k].rel_path); free(ctx.items[k].full_path); }
+	free(ctx.items);
 	return ret_code;
 }

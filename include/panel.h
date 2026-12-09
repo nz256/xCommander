@@ -12,6 +12,7 @@ void panel_select_mask(Panel *p, const char *mask, int select_mode);
 void panel_invert_selection(Panel *p);
 void temp_panel_open(Panel *p);
 int temp_panel_add(const char *full_path);
+int temp_panel_add_bulk(const char * const *paths, int count);
 void temp_panel_clear(void);
 int temp_panel_save_list(const char *list_path);
 int temp_panel_load_list(const char *list_path, int append);

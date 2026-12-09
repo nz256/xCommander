@@ -111,6 +111,7 @@ static void temp_panel_load_entries(Panel *p) {
 	p->files[0].full_path[0] = '\0';
 	p->count = 1;
 
+	panel_ensure_capacity(p, g_temp_count + 1);
 	int w = 0;
 	for (int i = 0; i < g_temp_count; i++) {
 		if (!panel_ensure_capacity(p, p->count + 1)) break;
@@ -180,6 +181,26 @@ int temp_panel_add(const char *full_path) {
 	}
 	snprintf(g_temp_paths[g_temp_count++], MAX_PATH, "%s", full_path);
 	return 1;
+}
+
+int temp_panel_add_bulk(const char * const *paths, int count) {
+	if (!paths || count <= 0) return 0;
+	int need = g_temp_count + count;
+	if (need > g_temp_cap) {
+		int nc = g_temp_cap ? g_temp_cap : 256;
+		while (nc < need) nc *= 2;
+		char (*np)[MAX_PATH] = realloc(g_temp_paths, (size_t)nc * MAX_PATH);
+		if (!np) return 0;
+		g_temp_paths = np; g_temp_cap = nc;
+	}
+	int added = 0;
+	for (int k = 0; k < count; k++) {
+		if (!paths[k] || !paths[k][0]) continue;
+		xc_expand_path(paths[k], g_temp_paths[g_temp_count], MAX_PATH);
+		g_temp_count++;
+		added++;
+	}
+	return added;
 }
 
 void temp_panel_clear(void) {
