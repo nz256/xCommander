@@ -64,18 +64,19 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 	const char *base = strrchr(filepath, '/');
 	base = base ? (base + 1) : filepath;
 
-	int total_rows = vs->hex_mode ? (int)((vs->size + 15) / 16) : vs->line_count;
+	size_t disp_sz = vs->hex_mode ? vs->raw_size : vs->size;
+	int total_rows = vs->hex_mode ? (int)((disp_sz + 15) / 16) : vs->line_count;
 	if (total_rows < 1) total_rows = 1;
 	int pct = ((vs->top_line + 1) * 100) / total_rows;
 	if (pct > 100) pct = 100;
-	if (vs->size == 0) pct = 100;
+	if (disp_sz == 0) pct = 100;
 
 	char right_info[128];
 	snprintf(right_info, sizeof(right_info), "%s | %s | %s | %zu B | %d%% ",
-		vs->encoding[0] ? vs->encoding : "UTF-8",
+		vs->hex_mode ? "RAW" : (vs->encoding[0] ? vs->encoding : "UTF-8"),
 		vs->hex_mode ? "HEX" : "TEXT",
 		vs->wrap_mode ? "Wrap" : "NoWrap",
-		vs->size, pct);
+		disp_sz, pct);
 
 	int rlen = (int)strlen(right_info);
 	int name_space = width - rlen - 2;
@@ -116,7 +117,7 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 
 static void viewer_draw_hex(const ViewerState *vs, int height, int width) {
 	int vis_rows = height - 2;
-	int total_rows = (int)((vs->size + 15) / 16);
+	int total_rows = (int)((vs->raw_size + 15) / 16);
 	for (int r = 0; r < vis_rows; r++) {
 		int row_idx = vs->top_line + r;
 		int y = 1 + r;
@@ -134,8 +135,8 @@ static void viewer_draw_hex(const ViewerState *vs, int height, int width) {
 			size_t off = base_off + (size_t)b;
 			int hx = 10 + b * 3 + (b >= 8 ? 1 : 0);
 			int ax = 60 + b;
-			if (off < vs->size) {
-				unsigned char byte = vs->data[off];
+			if (off < vs->raw_size) {
+				unsigned char byte = vs->raw_data[off];
 				int is_match = (vs->match_len > 0 && off >= vs->match_offset && off < vs->match_offset + vs->match_len);
 				attrset(is_match ? COLOR_PAIR(2) : COLOR_PAIR(1));
 				if (hx + 2 < width) mvprintw(y, hx, "%02X", byte);
@@ -439,8 +440,8 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 			if (ev.action == ACT_LEFT) pan_x -= step_x;
 			if (ev.action == ACT_RIGHT) pan_x += step_x;
 		} else if (ev.action == ACT_F4) { if (!lines_indexed) { viewer_index_lines(&vs); lines_indexed = 1; }
-			if (kimg.valid && img_mode) { kitty_gfx_clear(); img_mode = 0; vs.hex_mode = 1; continue; }
-			if (kimg.valid && !img_mode) { img_mode = 1; vs.hex_mode = 0; continue; }
+			if (kimg.valid && img_mode) { kitty_gfx_clear(); img_mode = 0; vs.hex_mode = 1; vs.top_line = 0; clearok(stdscr, TRUE); continue; }
+			if (kimg.valid && !img_mode) { img_mode = 1; vs.hex_mode = 0; clearok(stdscr, TRUE); continue; }
 			size_t cur_byte = 0;
 			if (!vs.hex_mode && vs.line_offsets && vs.top_line < vs.line_count) cur_byte = vs.line_offsets[vs.top_line];
 			else if (vs.hex_mode) cur_byte = (size_t)vs.top_line * 16;
