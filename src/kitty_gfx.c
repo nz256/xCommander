@@ -9,6 +9,8 @@
 #include <sys/ioctl.h>
 #include <ctype.h>
 #include <sys/stat.h>
+#include <setjmp.h>
+#include <jpeglib.h>
 
 static void b64_encode(const char *in, size_t len, char *out, size_t cap) {
 	static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -117,6 +119,83 @@ static int extract_pnm_raw(const char *path, KittyImageInfo *out) {
 	return 1;
 }
 
+
+struct xc_jpg_err {
+	struct jpeg_error_mgr pub;
+	jmp_buf setjmp_buf;
+};
+
+static void xc_jpg_err_exit(j_common_ptr cinfo) {
+	struct xc_jpg_err *myerr = (struct xc_jpg_err *)cinfo->err;
+	longjmp(myerr->setjmp_buf, 1);
+}
+
+static int decode_jpeg_fast(const char *filepath, int max_w, int max_h, KittyImageInfo *out) {
+	FILE *f = fopen(filepath, "rb");
+	if (!f) return 0;
+	struct jpeg_decompress_struct cinfo;
+	struct xc_jpg_err jerr;
+	cinfo.err = jpeg_std_error(&jerr.pub);
+	jerr.pub.error_exit = xc_jpg_err_exit;
+	char tmp[64] = "/tmp/xc_jpg_XXXXXX";
+	int fd = -1;
+	FILE *wf = NULL;
+	if (setjmp(jerr.setjmp_buf)) {
+		jpeg_destroy_decompress(&cinfo);
+		if (wf) fclose(wf);
+		else if (fd >= 0) close(fd);
+		if (fd >= 0) unlink(tmp);
+		fclose(f);
+		return 0;
+	}
+	jpeg_create_decompress(&cinfo);
+	jpeg_stdio_src(&cinfo, f);
+	if (jpeg_read_header(&cinfo, TRUE) != JPEG_HEADER_OK) {
+		jpeg_destroy_decompress(&cinfo);
+		fclose(f);
+		return 0;
+	}
+	int ow = (int)cinfo.image_width;
+	int oh = (int)cinfo.image_height;
+	cinfo.out_color_space = JCS_RGB;
+	cinfo.dct_method = JDCT_IFAST;
+	cinfo.scale_num = 1;
+	unsigned int denom = 1;
+	if (max_w > 0 && max_h > 0) {
+		unsigned int cand[4] = { 8, 4, 2, 1 };
+		for (int i = 0; i < 4; i++) {
+			unsigned int d = cand[i];
+			if ((ow / (int)d) >= max_w || (oh / (int)d) >= max_h || d == 1) { denom = d; break; }
+		}
+	}
+	cinfo.scale_denom = denom;
+	jpeg_start_decompress(&cinfo);
+	int w = (int)cinfo.output_width;
+	int h = (int)cinfo.output_height;
+	fd = mkstemp(tmp);
+	if (fd < 0) { jpeg_destroy_decompress(&cinfo); fclose(f); return 0; }
+	wf = fdopen(fd, "wb");
+	if (!wf) { close(fd); unlink(tmp); jpeg_destroy_decompress(&cinfo); fclose(f); return 0; }
+	size_t row_stride = (size_t)w * 3;
+	JSAMPARRAY buffer = (*cinfo.mem->alloc_sarray)((j_common_ptr)&cinfo, JPOOL_IMAGE, (JDIMENSION)row_stride, 1);
+	while (cinfo.output_scanline < cinfo.output_height) {
+		jpeg_read_scanlines(&cinfo, buffer, 1);
+		fwrite(buffer[0], 1, row_stride, wf);
+	}
+	jpeg_finish_decompress(&cinfo);
+	jpeg_destroy_decompress(&cinfo);
+	fclose(wf);
+	fclose(f);
+	out->valid = 1; out->fmt = 24;
+	out->width = w; out->height = h;
+	out->orig_w = ow; out->orig_h = oh;
+	out->is_downscaled = (ow > w || oh > h) ? 1 : 0;
+	snprintf(out->path, sizeof(out->path), "%s", tmp);
+	snprintf(out->tmp_path, sizeof(out->tmp_path), "%s", tmp);
+	snprintf(out->fmt_label, sizeof(out->fmt_label), "JPG");
+	return 1;
+}
+
 int kitty_gfx_prepare(const char *filepath, int req_fmt, int req_w, int req_h, KittyImageInfo *out) {
 	memset(out, 0, sizeof(*out));
 	if (!filepath || !filepath[0]) return 0;
@@ -144,6 +223,9 @@ int kitty_gfx_prepare(const char *filepath, int req_fmt, int req_w, int req_h, K
 	int max_w = 1920, max_h = 1080;
 	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_xpixel > 0 && ws.ws_ypixel > 0) {
 		max_w = ws.ws_xpixel; max_h = ws.ws_ypixel;
+	}
+	if (dot && (strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0)) {
+		if (decode_jpeg_fast(filepath, max_w, max_h, out)) return 1;
 	}
 	if (dot && strcasecmp(dot, ".png") == 0) {
 		int pw = 0, ph = 0;
@@ -199,6 +281,18 @@ int kitty_gfx_prepare_full(const char *filepath, KittyImageInfo *out) {
 			out->width = out->orig_w = pw; out->height = out->orig_h = ph;
 			snprintf(out->path, sizeof(out->path), "%s", filepath);
 			snprintf(out->fmt_label, sizeof(out->fmt_label), "PNG");
+			return 1;
+		}
+	}
+	if (dot && (strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0)) {
+		KittyImageInfo full_ji;
+		memset(&full_ji, 0, sizeof(full_ji));
+		if (decode_jpeg_fast(filepath, MAX_TEX, MAX_TEX, &full_ji)) {
+			if (out->orig_w > 0) full_ji.orig_w = out->orig_w;
+			if (out->orig_h > 0) full_ji.orig_h = out->orig_h;
+			full_ji.is_downscaled = 0;
+			kitty_gfx_free(out);
+			*out = full_ji;
 			return 1;
 		}
 	}

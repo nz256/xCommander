@@ -1836,3 +1836,32 @@ int make_link_items(const Panel *src_panel, const Panel *dst_panel) {
 	curs_set(0); if (win) { delwin(win); touchwin(stdscr); }
 	return created;
 }
+
+
+int delete_single_file_path(const char *full_path, int permanent) {
+	if (!full_path || !full_path[0]) return 0;
+	if (is_protected_path(full_path)) {
+		ui_message("Protected", "Refusing to delete protected system/home path");
+		return 0;
+	}
+	const char *base = strrchr(full_path, '/');
+	base = (base && base[1]) ? (base + 1) : full_path;
+	char prompt[MAX_FILENAME + 96];
+	if (permanent) {
+		snprintf(prompt, sizeof(prompt), "Permanently delete \"%s\"? (Cannot be undone)", base);
+		if (!ui_confirm("Permanent Delete (Shift+F8)", prompt)) return 0;
+		if (delete_recursive(full_path) != 0) {
+			ui_message("Error", "Failed to delete file");
+			return 0;
+		}
+		return 1;
+	} else {
+		snprintf(prompt, sizeof(prompt), "Move \"%s\" to Trash?", base);
+		if (!ui_confirm("Move to Trash (F8)", prompt)) return 0;
+		if (move_one_to_trash(full_path, base) != 0) {
+			ui_message("Error", "Failed to move file to Trash");
+			return 0;
+		}
+		return 1;
+	}
+}

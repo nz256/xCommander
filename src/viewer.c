@@ -9,8 +9,10 @@
 #include <wctype.h>
 #include "xc.h"
 #include "panel.h"
+#include "exec.h"
 extern Panel *active_panel;
 #include "ui.h"
+#include "plugins.h"
 #include "input.h"
 #include "viewer.h"
 #include "encoding.h"
@@ -91,7 +93,7 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 
 	const char *labels[12] = {
 		"Help", vs->wrap_mode ? "Unwrap" : "Wrap", "Quit",
-		vs->hex_mode ? "Text" : "Hex", "", "Edit", "Search", "CodePg", "", "Quit", "Plugin", ""
+		vs->hex_mode ? "Text" : "Hex", "", "Edit", "Search", "CodePg", "Delete", "Quit", "Plugin", ""
 	};
 	if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
 		labels[6] = "Next";
@@ -356,8 +358,24 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 			mvhline(0, 0, ' ', width);
 			int disp_w = kimg.orig_w > 0 ? kimg.orig_w : kimg.width;
 			int disp_h = kimg.orig_h > 0 ? kimg.orig_h : kimg.height;
-			mvprintw(0, 1, "%s [%s %dx%d%s] Zoom:%dx (+/-:Zoom Arrows:Pan F4:Hex)",
-				filepath, kimg.fmt_label, disp_w, disp_h, kimg.is_downscaled ? " Fit" : " Full", zoom);
+			char rinfo[128];
+			snprintf(rinfo, sizeof(rinfo), " [%s %dx%d%s] Zoom:%dx (+/-:Zoom Arrows:Pan F4:Hex) ",
+				kimg.fmt_label, disp_w, disp_h, kimg.is_downscaled ? " Fit" : " Full", zoom);
+			int rlen = (int)strlen(rinfo);
+			int avail = width - rlen - 1;
+			if (avail > 4) {
+				const char *disp_p = filepath;
+				size_t plen = strlen(filepath);
+				if ((int)plen > avail) {
+					disp_p = filepath + (plen - (size_t)(avail - 3));
+					while (*disp_p && (((unsigned char)*disp_p & 0xC0) == 0x80)) disp_p++;
+					mvaddstr(0, 1, "...");
+					mvwprint_utf8(stdscr, 0, 4, avail - 3, disp_p);
+				} else {
+					mvwprint_utf8(stdscr, 0, 1, avail, disp_p);
+				}
+			}
+			if (width > rlen) mvprintw(0, width - rlen, "%s", rinfo);
 			attrset(A_NORMAL);
 		} else {
 			if (vs.hex_mode) viewer_draw_hex(&vs, height, width);
@@ -401,7 +419,7 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == height - 1) {
 			int col_w = width / 12; if (col_w < 3) col_w = 3;
 			int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
-			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_F6, ACT_F7, ACT_F8, ACT_NONE, ACT_F10, ACT_F11, ACT_NONE };
+			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_F6, ACT_F7, ACT_F8, g_mod_shift ? ACT_SHIFT_F8 : ACT_F8, ACT_F10, ACT_F11, ACT_NONE };
 			ev.action = fk[idx];
 		}
 		if (ev.action == ACT_NONE) continue;
@@ -411,6 +429,14 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 
 		if (ev.action == ACT_F11) {
 			ui_plugins_menu("viewer", filepath, vs.top_line + 1, vs.left_col + 1, "");
+		} else if (ev.action == ACT_F8 || ev.action == ACT_DELETE || ev.action == ACT_SHIFT_F8) {
+			if (kimg.valid && img_mode) kitty_gfx_clear();
+			int perm = (ev.action == ACT_SHIFT_F8) ? 1 : 0;
+			if (delete_single_file_path(filepath, perm)) {
+				switch_to_edit = 4;
+				break;
+			}
+			clearok(stdscr, TRUE);
 		} else if (ev.action == ACT_F1) {
 			ui_help();
 		} else if (ev.action == ACT_F8 && !img_mode) {
@@ -542,6 +568,34 @@ void ui_view_file(const char *filepath) {
 	while (1) {
 		int act = ui_view_file_ex(cur_path, line, &line);
 		if (act == 0) break;
+		if (act == 4) {
+			if (!active_panel) break;
+			int old_sel = active_panel->selected;
+			load_directory(active_panel);
+			if (active_panel->count <= 0) break;
+			if (old_sel >= active_panel->count) old_sel = active_panel->count - 1;
+			active_panel->selected = old_sel;
+			int found = 0;
+			for (int idx = old_sel; idx < active_panel->count; idx++) {
+				if (!active_panel->files[idx].is_dir && strcmp(active_panel->files[idx].name, "..") != 0) {
+					active_panel->selected = idx;
+					panel_entry_full_path(active_panel, idx, cur_path, sizeof(cur_path));
+					found = 1; break;
+				}
+			}
+			if (!found) {
+				for (int idx = old_sel - 1; idx >= 0; idx--) {
+					if (!active_panel->files[idx].is_dir && strcmp(active_panel->files[idx].name, "..") != 0) {
+						active_panel->selected = idx;
+						panel_entry_full_path(active_panel, idx, cur_path, sizeof(cur_path));
+						found = 1; break;
+					}
+				}
+			}
+			if (!found) break;
+			line = 1; col = 1;
+			continue;
+		}
 		if (act == 2 || act == 3) {
 			if (viewer_step_panel_file(act == 2 ? 1 : -1, cur_path, sizeof(cur_path))) {
 				line = 1; col = 1;

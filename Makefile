@@ -1,6 +1,6 @@
 CC      = gcc
 CFLAGS  = -O2 -Wall -Wextra -Wno-format-truncation -std=c11 -Iinclude
-LDFLAGS = -lncursesw
+LDFLAGS = -lncursesw -ljpeg
 
 TARGET  = xc
 SRC_DIR = src
