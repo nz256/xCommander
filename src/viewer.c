@@ -8,6 +8,8 @@
 #include <wchar.h>
 #include <wctype.h>
 #include "xc.h"
+#include "panel.h"
+extern Panel *active_panel;
 #include "ui.h"
 #include "input.h"
 #include "viewer.h"
@@ -237,6 +239,17 @@ static int viewer_search(ViewerState *vs, size_t start_off) {
 			}
 			return 1;
 		}
+	}
+	return 0;
+}
+
+static int viewer_has_panel_file(int dir) {
+	if (!active_panel || active_panel->count <= 0) return 0;
+	int n = active_panel->count;
+	int cur = active_panel->selected;
+	if (cur < 0 || cur >= n) cur = 0;
+	for (int idx = cur + dir; idx >= 0 && idx < n; idx += dir) {
+		if (!active_panel->files[idx].is_dir && strcmp(active_panel->files[idx].name, "..") != 0) return 1;
 	}
 	return 0;
 }
@@ -490,6 +503,10 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 			if (vs.left_col > 0) vs.left_col--;
 		} else if (ev.action == ACT_RIGHT && !vs.hex_mode && !vs.wrap_mode) {
 			vs.left_col++;
+		} else if (ev.action == ACT_CTRL_PGDN || (ev.action == ACT_CHAR && (ev.ch == L']' || ev.ch == L'ъ' || ev.ch == L'Ъ'))) {
+			if (viewer_has_panel_file(1)) { switch_to_edit = 2; break; }
+		} else if (ev.action == ACT_CTRL_PGUP || (ev.action == ACT_CHAR && (ev.ch == L'[' || ev.ch == L'х' || ev.ch == L'Х'))) {
+			if (viewer_has_panel_file(-1)) { switch_to_edit = 3; break; }
 		}
 	}
 
@@ -503,12 +520,35 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 	return switch_to_edit;
 }
 
+static int viewer_step_panel_file(int dir, char *out_path, size_t out_sz) {
+	if (!active_panel || active_panel->count <= 0) return 0;
+	int n = active_panel->count;
+	int cur = active_panel->selected;
+	if (cur < 0 || cur >= n) cur = 0;
+	for (int idx = cur + dir; idx >= 0 && idx < n; idx += dir) {
+		if (!active_panel->files[idx].is_dir && strcmp(active_panel->files[idx].name, "..") != 0) {
+			active_panel->selected = idx;
+			panel_entry_full_path(active_panel, idx, out_path, out_sz);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 void ui_view_file(const char *filepath) {
 	char cur_path[MAX_PATH * 2];
 	snprintf(cur_path, sizeof(cur_path), "%s", filepath);
 	int line = 1, col = 1;
 	while (1) {
-		if (!ui_view_file_ex(cur_path, line, &line)) break;
+		int act = ui_view_file_ex(cur_path, line, &line);
+		if (act == 0) break;
+		if (act == 2 || act == 3) {
+			if (viewer_step_panel_file(act == 2 ? 1 : -1, cur_path, sizeof(cur_path))) {
+				line = 1; col = 1;
+				continue;
+			}
+			continue;
+		}
 		if (!ui_edit_file_switch(cur_path, line, col, cur_path, sizeof(cur_path), &line, &col)) break;
 	}
 }

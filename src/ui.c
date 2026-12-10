@@ -2855,6 +2855,7 @@ void ui_help(void) {
 		"  F3                 View file (Text/Hex, Kitty PNG/JPG/WebP/RGB/RGBA) or dir size",
 		"                       F8 in F3/F4: Switch / convert code page (~/.config/xcommander/encodings)",
 		"                       Image F3: +/-/0 Zoom, Arrows Pan, F4 Toggle Hex",
+		"                       Next / Prev file in F3: Ctrl+PgDn/PgUp or ] / [",
 		"  F4                 Built-in TUI Editor (F1 help; Shift+F5 Tabs/Spaces; Ctrl+. macros)",
 		"  Shift+F4           Create new file in Editor (Down / [v]: history & dir files)",
 		"  F5 / F6            Copy / Move or rename (masks test.*, *.bak & progress bar)",
