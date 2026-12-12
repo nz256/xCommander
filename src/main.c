@@ -2243,12 +2243,26 @@ int main(int argc, char **argv) {
 				reload_panels_keep_cursor();
 			}
 		} else if (ev.action == ACT_ALT_SHIFT_F4) {
-			if (active_panel->count > 0 && active_panel->selected >= 0 && active_panel->selected < active_panel->count) {
-				FileEntry *cur = &active_panel->files[active_panel->selected];
-				if (!cur->is_dir && strcmp(cur->name, "..") != 0 && active_panel->archive_file[0] == 0) {
-					char fp[MAX_PATH * 2]; panel_entry_full_path(active_panel, active_panel->selected, fp, sizeof(fp));
-					snprintf(active_panel->parent_name, MAX_FILENAME, "%s", cur->name);
-					ui_table_file(fp); reload_panels_keep_cursor();
+			if (active_panel->archive_file[0] == 0) {
+				int is_file = 0;
+				if (active_panel->count > 0 && active_panel->selected >= 0 && active_panel->selected < active_panel->count) {
+					FileEntry *cur = &active_panel->files[active_panel->selected];
+					if (!cur->is_dir && strcmp(cur->name, "..") != 0) {
+						is_file = 1;
+						char fp[MAX_PATH * 2]; panel_entry_full_path(active_panel, active_panel->selected, fp, sizeof(fp));
+						snprintf(active_panel->parent_name, MAX_FILENAME, "%s", cur->name);
+						ui_table_file(fp); reload_panels_keep_cursor();
+					}
+				}
+				if (!is_file) {
+					char fname[MAX_FILENAME] = "table.csv";
+					if (ui_input("New Table File (Alt+Shift+F4)", "New CSV/TSV filename:", fname, sizeof(fname)) && fname[0]) {
+						char fp[MAX_PATH * 2];
+						snprintf(fp, sizeof(fp), "%s/%s", active_panel->current_path, fname);
+						FILE *nf = fopen(fp, "ab"); if (nf) fclose(nf);
+						snprintf(active_panel->parent_name, MAX_FILENAME, "%s", fname);
+						ui_table_file(fp); reload_panels_keep_cursor();
+					}
 				}
 			}
 		} else if (ev.action == ACT_SHIFT_F4) {

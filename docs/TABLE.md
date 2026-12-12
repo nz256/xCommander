@@ -5,7 +5,7 @@
 The built-in full-screen tabular viewer and editor opens delimited text tables (`.csv`, `.tsv`, `.tab`, `.psv`, etc.) as aligned columns with continuous box-drawing grid lines:
 
 * **From `xCommander` panels**:
-  * `Alt+Shift+F4` — open the file under cursor in Table Editor (holding `Alt+Shift` highlights **`4Table`** on the bottom F-bar).
+  * `Alt+Shift+F4` — open the file under cursor in Table Editor (holding `Alt+Shift` highlights **`4Table`** on the bottom F-bar). When invoked on a directory/`..` or an empty `0`-byte file, prompts for filename, grid dimensions (`Cols x Rows`, e.g. `4x10`), and delimiter to generate a new table.
   * `F9` -> `Files` -> `Table Editor (CSV)` — launch from the top menu bar.
 * **Switching between Table and Text modes**:
   * Press `F4` (`TextEd`) inside Table Editor to switch directly to the built-in plain-text editor (`F4`) for the same file.
@@ -51,7 +51,7 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `Shift+F8` | `DelCol` | Delete current column (with confirmation) |
 | `Ctrl+Shift+Left/Right` | — | Swap / move current column left or right |
 | `Alt+Left` / `Alt+Right` | — | Decrease / increase current column display width |
-| `F2` | `Save` | Save table back to file (preserves delimiter, RFC 4180 quoting, code page, and `sudo` elevation) |
+| `F2` / `Shift+F2` | `Save` / `SaveAs` | Save table back to file (or export to a new file; if a `Ctrl+F` filter is active, `Shift+F2` exports only matching rows) |
 
 ### Sorting, Search, Statistics & View Tools
 
@@ -63,6 +63,7 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `F5` | `Delim` | Choose delimiter (`,`, `;`, `\t`, `|`) and re-parse |
 | `F6` | `Sort` | 3-state sort by current column: **Ascending (`▲`) -> Descending (`▼`) -> Reset** to original row order (auto-detects numeric vs text values) |
 | `F7` / `Shift+F7` | `Search` / `Next` | Search text across all table cells / Jump to next match |
+| `Ctrl+F` / `Esc` | — | Filter rows by substring (case-insensitive across all columns; shows `[Filter:query N/Total]`) / Clear active filter |
 | `F9` | `CodePg` | Select or convert file code page |
 | `F12` / `Ctrl+I` | `Stats` | Show column statistics popup (`Total rows`, `Non-empty`, `Unique`, `Numeric count`, `Sum`, `Average`, `Min`, `Max`) |
 | `F10` / `Esc` | `Quit` | Exit Table Editor (prompts if modified) |

@@ -42,6 +42,7 @@ typedef struct {
 	int sort_col;
 	int sort_desc;
 	char search_query[128];
+	char filter_query[128];
 	struct {
 		TableRow *rows;
 		int row_count;
@@ -255,12 +256,63 @@ static void tbl_swap_cols(TableState *ts, int c1, int c2) {
 	ts->cur_col = c2; ts->modified = 1; tbl_recalc_widths(ts);
 }
 
+static int tbl_row_matches_filter(const TableState *ts, int r) {
+	if (!ts->filter_query[0]) return 1;
+	if (ts->has_header && r == 0) return 1;
+	for (int c = 0; c < ts->rows[r].col_count; c++) {
+		if (ts->rows[r].cells[c] && strcasestr(ts->rows[r].cells[c], ts->filter_query)) return 1;
+	}
+	return 0;
+}
+
+static void tbl_init_new_dialog(TableState *ts) {
+	char sz_buf[32] = "4x10";
+	if (!ui_input("New Table (Cols x Rows)", "Grid size (e.g. 4x10):", sz_buf, sizeof(sz_buf))) return;
+	int cols = 4, rows = 10;
+	if (sscanf(sz_buf, "%dx%d", &cols, &rows) != 2 && sscanf(sz_buf, "%dX%d", &cols, &rows) != 2) {
+		cols = atoi(sz_buf);
+		if (cols <= 0) cols = 4;
+		rows = 10;
+	}
+	if (cols < 1) cols = 1;
+	if (cols > 64) cols = 64;
+	if (rows < 1) rows = 1;
+	if (rows > 1000) rows = 1000;
+	const char *dot = strrchr(ts->filepath, 46);
+	char def_d = (dot && (strcasecmp(dot, ".tsv") == 0 || strcasecmp(dot, ".tab") == 0)) ? 9 : 59;
+	const char *dlist[4] = { "; (Semicolon)", ", (Comma)", "\t (Tab)", "| (Pipe)" };
+	char dp[32] = "";
+	if (ui_dialog_menu("CSV Delimiter", dlist, 4, dp, sizeof(dp))) {
+		def_d = (dp[0] == 92) ? 9 : dp[0];
+	}
+	tbl_free(ts);
+	ts->delim = def_d;
+	ts->has_header = 1;
+	int total_r = rows + 1;
+	ts->rows = calloc((size_t)total_r, sizeof(TableRow));
+	ts->row_count = total_r;
+	ts->row_cap = total_r;
+	for (int r = 0; r < total_r; r++) {
+		ts->rows[r].col_count = cols;
+		ts->rows[r].orig_idx = r;
+		ts->rows[r].cells = calloc((size_t)cols, sizeof(char *));
+		for (int c = 0; c < cols; c++) {
+			if (r == 0) {
+				char hb[32]; snprintf(hb, sizeof(hb), "Col%d", c + 1);
+				ts->rows[r].cells[c] = strdup(hb);
+			} else ts->rows[r].cells[c] = strdup("");
+		}
+	}
+	ts->modified = 1;
+	tbl_recalc_widths(ts);
+}
+
 static int tbl_load_file(TableState *ts, const char *filepath, int keep_delim, int keep_enc) {
 	if (!keep_enc) snprintf(ts->filepath, sizeof(ts->filepath), "%s", filepath ? filepath : "");
 	FILE *f = fopen(ts->filepath, "rb");
 	if (!f) { tbl_parse_text(ts, "", 0); return 0; }
 	fseek(f, 0, SEEK_END); long fsz = ftell(f); fseek(f, 0, SEEK_SET);
-	if (fsz <= 0) { fclose(f); tbl_parse_text(ts, "", 0); return 1; }
+	if (fsz <= 0) { fclose(f); tbl_parse_text(ts, "", 0); if (!keep_delim && !keep_enc) tbl_init_new_dialog(ts); return 1; }
 	char *raw = malloc((size_t)fsz + 1);
 	if (!raw) { fclose(f); return 0; }
 	size_t n = fread(raw, 1, (size_t)fsz, f); fclose(f); raw[n] = 0;
@@ -275,7 +327,7 @@ static int tbl_load_file(TableState *ts, const char *filepath, int keep_delim, i
 	return 1;
 }
 
-static int tbl_save_file(TableState *ts) {
+static int tbl_save_file_filtered(TableState *ts, int only_filtered) {
 	char tmp_path[64] = ""; int use_sudo = 0;
 	FILE *f = fopen(ts->filepath, "wb");
 	if (!f && (errno == EACCES || errno == EPERM)) {
@@ -287,6 +339,7 @@ static int tbl_save_file(TableState *ts) {
 	if (strcasecmp(ts->encoding, "UTF-8-BOM") == 0) fwrite("\xEF\xBB\xBF", 1, 3, f);
 	const char *senc = (ts->encoding[0] && strcasecmp(ts->encoding, "UTF-8-BOM") != 0) ? ts->encoding : "UTF-8";
 	for (int r = 0; r < ts->row_count; r++) {
+		if (only_filtered && !tbl_row_matches_filter(ts, r)) continue;
 		for (int col = 0; col < ts->rows[r].col_count; col++) {
 			const char *val = ts->rows[r].cells[col] ? ts->rows[r].cells[col] : "";
 			int need_q = (strchr(val, ts->delim) || strchr(val, 34) || strchr(val, 10) || strchr(val, 13));
@@ -313,9 +366,12 @@ static int tbl_save_file(TableState *ts) {
 		unlink(tmp_path);
 		if (rc != 0) { ui_message("Save Error", "Failed to save with sudo"); return 0; }
 	}
-	ts->modified = 0; ui_set_status_toast("Table saved", 2, 12);
+	if (!only_filtered) ts->modified = 0;
+	ui_set_status_toast(only_filtered ? "Filtered table saved" : "Table saved", 2, 12);
 	return 1;
 }
+
+static int tbl_save_file(TableState *ts) { return tbl_save_file_filtered(ts, 0); }
 
 static const char *tbl_get_cell(const TableState *ts, int r, int c) {
 	if (r < 0 || r >= ts->row_count || c < 0 || c >= ts->rows[r].col_count) return "";
@@ -505,11 +561,16 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	attrset(COLOR_PAIR(2)); mvhline(0, 0, 32, w);
 	const char *bn = strrchr(ts->filepath, 47); bn = bn ? bn + 1 : ts->filepath;
 	const char *dname = (ts->delim == 9) ? "TAB" : (ts->delim == 59 ? ";" : (ts->delim == 124 ? "|" : ","));
-	char s_ind[32] = "";
+	char s_ind[32] = "", f_ind[64] = "";
 	if (ts->sort_col >= 0) snprintf(s_ind, sizeof(s_ind), " [Sort:C%d%s]", ts->sort_col + 1, ts->sort_desc ? "▼" : "▲");
-	char rinfo[160];
-	snprintf(rinfo, sizeof(rinfo), " [TABLE]%s [%s] [Delim:%s] R:%d/%d C:%d/%d ",
-		s_ind, ts->encoding[0] ? ts->encoding : "UTF-8", dname, ts->cur_row + 1, ts->row_count, ts->cur_col + 1, ts->max_cols);
+	if (ts->filter_query[0]) {
+		int mcnt = 0;
+		for (int r = (ts->has_header ? 1 : 0); r < ts->row_count; r++) if (tbl_row_matches_filter(ts, r)) mcnt++;
+		snprintf(f_ind, sizeof(f_ind), " [Filter:%.16s %d/%d]", ts->filter_query, mcnt, ts->row_count - (ts->has_header ? 1 : 0));
+	}
+	char rinfo[224];
+	snprintf(rinfo, sizeof(rinfo), " [TABLE]%s%s [%s] [Delim:%s] R:%d/%d C:%d/%d ",
+		f_ind, s_ind, ts->encoding[0] ? ts->encoding : "UTF-8", dname, ts->cur_row + 1, ts->row_count, ts->cur_col + 1, ts->max_cols);
 	int rlen = (int)strlen(rinfo);
 	if (w > rlen + 4) mvprintw(0, 1, "%s%.*s", ts->modified ? "*" : "", w - rlen - 3, bn);
 	if (w > rlen) mvprintw(0, w - rlen, "%s", rinfo);
@@ -554,7 +615,8 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	}
 	int start_r = ts->top_row;
 	if (ts->has_header && start_r == 0) start_r = 1;
-	for (int r = start_r; r < ts->row_count && y < max_y; r++, y++) {
+	for (int r = start_r; r < ts->row_count && y < max_y; r++) {
+		if (!tbl_row_matches_filter(ts, r)) continue;
 		attrset(COLOR_PAIR(1)); mvhline(y, 0, 32, w);
 		attrset(COLOR_PAIR(7)); mvprintw(y, 0, "%4d ", r + 1);
 		attrset(COLOR_PAIR(1));
@@ -570,6 +632,7 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 			if (x + cw - 1 < w) mvaddch(y, x + cw - 1, ACS_VLINE);
 			x += cw;
 		}
+		y++;
 	}
 	attrset(COLOR_PAIR(1));
 	while (y < max_y) mvhline(y++, 0, 32, w);
@@ -584,6 +647,7 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	if (g_mod_ctrl || g_mod_alt || g_mod_shift) {
 		for (int i = 0; i < 12; i++) labels[i] = "";
 		if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
+			labels[1] = "SaveAs";
 			labels[6] = "Next";
 			labels[7] = "DelCol";
 			labels[10] = "InsCol";
@@ -636,6 +700,7 @@ void ui_table_file(const char *filepath) {
 				int cw = w / 12; if (cw < 3) cw = 3; int idx = ev.mouse_x / cw; if (idx > 11) idx = 11;
 				const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_F5, ACT_F6, ACT_F7, ACT_F8, ACT_F9, ACT_F10, ACT_INSERT, ACT_F12 };
 				if (!g_mod_ctrl && !g_mod_alt && !g_mod_shift) ev.action = fk[idx];
+				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 1) ev.action = ACT_SHIFT_F2;
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 6) ev.action = ACT_SHIFT_F7;
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 7) ev.action = ACT_SHIFT_F8;
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 10) ev.action = ACT_SHIFT_F11;
@@ -662,7 +727,12 @@ void ui_table_file(const char *filepath) {
 				} else if (!ts.has_header || ev.mouse_y >= 3) {
 					int data_y = ev.mouse_y - (ts.has_header ? 3 : 1);
 					int sr = ts.top_row; if (ts.has_header && sr == 0) sr = 1;
-					int target_r = sr + data_y;
+					int target_r = -1, seen = 0;
+					for (int rr = sr; rr < ts.row_count; rr++) {
+						if (!tbl_row_matches_filter(&ts, rr)) continue;
+						if (seen == data_y) { target_r = rr; break; }
+						seen++;
+					}
 					if (target_r >= 0 && target_r < ts.row_count) {
 						int same = (target_r == ts.cur_row && clicked_c == ts.cur_col);
 						ts.cur_row = target_r;
@@ -672,10 +742,27 @@ void ui_table_file(const char *filepath) {
 				} else ev.action = ACT_NONE;
 			} else ev.action = ACT_NONE;
 		}
+		if (ev.action == ACT_ESC && ts.filter_query[0]) { ts.filter_query[0] = 0; ui_set_status_toast("Filter cleared", 2, 12); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard unsaved table changes?")) continue; break; }
 		if (ev.action == ACT_F4) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard table changes and open in Text Editor?")) continue; open_text_ed = 1; break; }
 		if (ev.action == ACT_F1) ui_table_help();
 		else if (ev.action == ACT_F2) tbl_save_file(&ts);
+		else if (ev.action == ACT_SHIFT_F2) {
+			char npath[MAX_PATH * 2]; snprintf(npath, sizeof(npath), "%s", ts.filepath);
+			if (ui_input(ts.filter_query[0] ? "Save Filtered Rows As (Shift+F2)" : "Save Table As (Shift+F2)", "Target file path:", npath, sizeof(npath)) && npath[0]) {
+				char old_fp[MAX_PATH * 2]; snprintf(old_fp, sizeof(old_fp), "%s", ts.filepath);
+				snprintf(ts.filepath, sizeof(ts.filepath), "%s", npath);
+				int f_only = (ts.filter_query[0] != 0) ? 1 : 0;
+				if (!tbl_save_file_filtered(&ts, f_only) || f_only) snprintf(ts.filepath, sizeof(ts.filepath), "%s", old_fp);
+			}
+		} else if (ev.action == ACT_CTRL_F) {
+			if (ui_input("Filter Rows (Ctrl+F)", "Substring to filter rows (empty = show all):", ts.filter_query, sizeof(ts.filter_query))) {
+				int min_r = ts.has_header ? 1 : 0;
+				if (!tbl_row_matches_filter(&ts, ts.cur_row)) {
+					for (int rr = min_r; rr < ts.row_count; rr++) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; ts.top_row = rr; break; }
+				}
+			}
+		}
 		else if (ev.action == ACT_F3) ts.has_header = !ts.has_header;
 		else if (ev.action == ACT_F5) {
 			const char *dlist[4] = { ", (Comma)", "; (Semicolon)", "\t (Tab)", "| (Pipe)" }; char dp[32] = "";
@@ -803,8 +890,13 @@ void ui_table_file(const char *filepath) {
 			char ebuf[2048], tbuf[64]; snprintf(ebuf, sizeof(ebuf), "%s", tbl_get_cell(&ts, ts.cur_row, ts.cur_col));
 			snprintf(tbuf, sizeof(tbuf), "Edit Cell [R%d:C%d]", ts.cur_row + 1, ts.cur_col + 1);
 			if (ui_input(tbuf, "Cell value:", ebuf, sizeof(ebuf))) { tbl_push_undo(&ts); tbl_set_cell(&ts, ts.cur_row, ts.cur_col, ebuf); }
-		} else if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) ts.cur_row--;
-		else if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) ts.cur_row++;
+		} else if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) {
+			if (!ts.filter_query[0]) ts.cur_row--;
+			else { for (int rr = ts.cur_row - 1; rr >= 0; rr--) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; break; } }
+		} else if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) {
+			if (!ts.filter_query[0]) ts.cur_row++;
+			else { for (int rr = ts.cur_row + 1; rr < ts.row_count; rr++) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; break; } }
+		}
 		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) ts.cur_col--;
 		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) ts.cur_col++;
 		else if (ev.action == ACT_HOME) ts.cur_col = 0;
