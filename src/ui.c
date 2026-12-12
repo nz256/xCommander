@@ -2669,7 +2669,7 @@ int ui_input_newfile(const char *title, const char *prompt, char *buf, int max_l
 	return ui_input_combo_ex(title, prompt, buf, max_len, 1);
 }
 
-static void ui_show_help_lines(const char *title, const char **lines, int total) {
+void ui_show_help_lines(const char *title, const char **lines, int total) {
 	int top = 0;
 	char filter[128] = "";
 	int flen = 0;
@@ -2979,18 +2979,24 @@ void ui_table_help(void) {
 		"=== 2. EDITING & ROWS ===",
 		"  Enter              Edit current cell value (auto-quotes delimiters)",
 		"  F11 / Insert       Insert new empty row below current row",
+		"  Ctrl+Shift+D       Duplicate current row below",
+		"  Ctrl+Shift+Up/Down Move current row up / down",
 		"  F8                 Delete current row",
 		"  Shift+F11 / Sh+F8  Insert new column right / Delete current column",
 		"  Ctrl+Shift+L/R     Move current column left / right",
 		"  Alt+Left / Right   Decrease / increase current column width",
+		"  Ctrl+C / Ctrl+V    Copy current cell / Paste into current cell",
+		"  Ctrl+Z / Ctrl+R    Undo / Redo last table action (up to 128 steps)",
+		"  F12 / Ctrl+I       Column statistics (Sum, Avg, Min, Max, Unique count)",
 		"  F2                 Save table to file (preserves delimiter, encoding & sudo)",
 		"",
 		"=== 3. VIEW, SORTING, SEARCH & ENCODING ===",
 		"  F3                 Toggle pinned top header row (Header / NoHdr)",
 		"  F4                 Switch to built-in Text Editor for current file",
 		"  F5                 Select CSV/TSV delimiter (, ; TAB |) and re-parse",
-		"  F6                 Sort rows by current column (numeric or text, asc/desc)",
-		"  F7                 Search text across table cells",
+		"  F6                 3-state column sort (Asc ▲ -> Desc ▼ -> Reset original order)",
+		"  F7 / Shift+F7      Search text across table cells / Find next match",
+		"  Mouse Click / Dbl  Select cell (Header: sort column) / Edit cell value",
 		"  F9                 Select / convert file code page (UTF-8, CP1251, CP866, etc.)",
 		"  F1                 Open this Table Editor Help",
 		"  Esc / F10 / Ctrl+Q Exit Table Editor (prompts if unsaved)"

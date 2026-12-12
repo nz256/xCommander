@@ -20,7 +20,7 @@ CFLAGS += -DXC_VERSION=\"0.1\" -DXC_BUILD=$(BUILD_NUM)
 $(TARGET): $(OBJS)
 	@echo $(BUILD_NUM) > .build_num; \
 	$(CC) $(OBJS) -o $(TARGET) $(LDFLAGS); \
-	@python3 scripts/gen_arch_map.py 2>/dev/null || true; \
+	python3 scripts/gen_arch_map.py 2>/dev/null || true; \
 	echo "Built $(TARGET) v0.1 (build $(BUILD_NUM))"
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c include/*.h | $(OBJ_DIR)

@@ -2,7 +2,7 @@
 
 ## 1. Launch Modes
 
-The built-in full-screen tabular viewer and editor opens delimited text tables (`.csv`, `.tsv`, `.tab`, `.psv`, etc.) as aligned columns with box-drawing grid lines:
+The built-in full-screen tabular viewer and editor opens delimited text tables (`.csv`, `.tsv`, `.tab`, `.psv`, etc.) as aligned columns with continuous box-drawing grid lines:
 
 * **From `xCommander` panels**:
   * `Alt+Shift+F4` — open the file under cursor in Table Editor (holding `Alt+Shift` highlights **`4Table`** on the bottom F-bar).
@@ -21,9 +21,9 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 
 ---
 
-## 3. Navigation, Editing, Sorting & Search
+## 3. Navigation, Editing, Sorting & Analytics
 
-### Cell & Grid Navigation
+### Cell & Mouse Navigation
 
 | Key / Action | Description |
 | :--- | :--- |
@@ -32,21 +32,37 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `Home` / `End` | Jump to first / last column in current row |
 | `Ctrl+Home` / `Ctrl+End` | Jump to first / last row of table |
 | `PageUp` / `PageDown` | Scroll one page up / down |
+| `Mouse Click` | Select cell (clicking a column header triggers 3-state sort on that column) |
+| `Mouse Double-Click` | Edit clicked cell value immediately |
 | `Mouse Wheel` | Scroll rows up / down |
 
-### Editing, Rows & Tools (`F1`..`F11`)
+### Editing, Rows, Columns & History
+
+| Key | Label | Action |
+| :--- | :--- | :--- |
+| `Enter` | — | Edit active cell value (auto-quotes delimiters and newlines per RFC 4180) |
+| `Ctrl+C` / `Ctrl+V` | — | Copy current cell value / Paste clipboard text into current cell |
+| `Ctrl+Z` / `Ctrl+R` | — | Undo / Redo last table change (up to 128 steps: edits, rows, columns, sort) |
+| `F11` / `Insert` | `InsRow` | Insert a new empty row below the current row |
+| `Ctrl+Shift+D` | — | Duplicate current row immediately below |
+| `Ctrl+Shift+Up/Down` | — | Move current row up / down (preserves pinned header row) |
+| `F8` | `DelRow` | Delete current row |
+| `Shift+F11` | `InsCol` | Insert a new empty column to the right of the current column |
+| `Shift+F8` | `DelCol` | Delete current column (with confirmation) |
+| `Ctrl+Shift+Left/Right` | — | Swap / move current column left or right |
+| `Alt+Left` / `Alt+Right` | — | Decrease / increase current column display width |
+| `F2` | `Save` | Save table back to file (preserves delimiter, RFC 4180 quoting, code page, and `sudo` elevation) |
+
+### Sorting, Search, Statistics & View Tools
 
 | Key | Label | Action |
 | :--- | :--- | :--- |
 | `F1` | `Help` | Open live-filtered Table Editor Help |
-| `F2` | `Save` | Save table back to file (preserves delimiter, RFC 4180 quoting, code page, and `sudo` elevation) |
 | `F3` | `Header` / `NoHdr` | Toggle pinned header row |
 | `F4` | `TextEd` | Switch to built-in Text Editor for current file |
 | `F5` | `Delim` | Choose delimiter (`,`, `;`, `\t`, `|`) and re-parse |
-| `F6` | `Sort` | Sort rows by current column (automatic numeric or case-insensitive text sorting, ascending/descending) |
-| `F7` | `Search` | Search text across all table cells |
-| `F8` | `DelRow` | Delete current row |
+| `F6` | `Sort` | 3-state sort by current column: **Ascending (`▲`) -> Descending (`▼`) -> Reset** to original row order (auto-detects numeric vs text values) |
+| `F7` / `Shift+F7` | `Search` / `Next` | Search text across all table cells / Jump to next match |
 | `F9` | `CodePg` | Select or convert file code page |
+| `F12` / `Ctrl+I` | `Stats` | Show column statistics popup (`Total rows`, `Non-empty`, `Unique`, `Numeric count`, `Sum`, `Average`, `Min`, `Max`) |
 | `F10` / `Esc` | `Quit` | Exit Table Editor (prompts if modified) |
-| `F11` / `Insert` | `InsRow` | Insert a new empty row below the current row |
-| `Enter` | — | Edit active cell value |
