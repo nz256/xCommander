@@ -336,6 +336,8 @@ void draw_fkey_bar(int y, int width) {
 		for (int k = 0; k < 12; k++) labels[k] = "";
 		if (g_mod_ctrl && g_mod_alt && g_mod_shift) {
 			labels[7] = "Wipe!";
+		} else if (g_mod_alt && g_mod_shift && !g_mod_ctrl) {
+			labels[3] = "Table";
 		} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
 			labels[0] = "Left";
 			labels[1] = "Right";
@@ -2850,6 +2852,7 @@ void ui_help(void) {
 		"                       Delete in F3: F8 / Del (Trash), Shift+F8 (Permanent)",
 		"  F4                 Built-in TUI Editor (F1 help; Shift+F5 Tabs/Spaces; Ctrl+. macros)",
 		"  Shift+F4           Create new file in Editor (Down / [v]: history & dir files)",
+		"  Alt+Shift+F4       Open file in CSV/TSV Table Editor (F5 Delim, F6 Sort, F9 CodePg)",
 		"  F5 / F6            Copy / Move or rename (masks test.*, *.bak & progress bar)",
 		"  Shift+F5 / F6      Copy / Rename in-place (Down / [v]: subdirs & history)",
 		"  Alt+F6             Make symbolic (ln -s) or hard (ln) link",

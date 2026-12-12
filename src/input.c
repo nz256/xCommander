@@ -161,7 +161,7 @@ static KeyAction map_modified_code(int code, int mod) {
 	}
 	if (code == 14) {
 		if (has_ctrl) return ACT_CTRL_F4;
-		if (has_shift) return ACT_SHIFT_F4;
+		if (has_shift) return (has_alt || g_mod_alt) ? ACT_ALT_SHIFT_F4 : ACT_SHIFT_F4;
 		return ACT_F4;
 	}
 	if (has_alt && has_ctrl) {
@@ -178,6 +178,48 @@ static KeyAction map_modified_code(int code, int mod) {
 		return ACT_CTRL_CHAR;
 	}
 	return ACT_NONE;
+}
+
+static KeyAction map_fkey(int f_idx, int mod) {
+	int sh = (mod > 1) ? ((mod - 1) & 1) : g_mod_shift;
+	int al = (mod > 1) ? (((mod - 1) & 2) != 0) : g_mod_alt;
+	int ct = (mod > 1) ? (((mod - 1) & 4) != 0) : g_mod_ctrl;
+	if (ct && al && sh) return (f_idx == 8) ? ACT_CTRL_ALT_SHIFT_F8 : ACT_NONE;
+	if (al && sh && !ct) return (f_idx == 4) ? ACT_ALT_SHIFT_F4 : ACT_NONE;
+	if (ct || (al && sh)) {
+		if (!al && !sh) {
+			if (f_idx == 3) return ACT_CTRL_F3;
+			if (f_idx == 4) return ACT_CTRL_F4;
+			if (f_idx == 5) return ACT_CTRL_F5;
+			if (f_idx == 6) return ACT_CTRL_F6;
+			if (f_idx == 7) return ACT_CTRL_F7;
+			if (f_idx == 8) return ACT_CTRL_F8;
+		}
+		return ACT_NONE;
+	}
+	if (al) {
+		switch (f_idx) {
+			case 1: return ACT_ALT_F1; case 2: return ACT_ALT_F2; case 3: return ACT_ALT_F3;
+			case 5: return ACT_ALT_F5; case 6: return ACT_ALT_F6; case 7: return ACT_ALT_F7;
+			case 8: return ACT_ALT_F8; case 9: return ACT_ALT_F9; case 10: return ACT_ALT_F10;
+			case 11: return ACT_ALT_F11; case 12: return ACT_ALT_F12;
+			default: return ACT_NONE;
+		}
+	}
+	if (sh) {
+		switch (f_idx) {
+			case 1: return ACT_SHIFT_F1; case 2: return ACT_SHIFT_F2; case 3: return ACT_NONE;
+			case 4: return ACT_SHIFT_F4; case 5: return ACT_SHIFT_F5; case 6: return ACT_SHIFT_F6;
+			case 7: return ACT_SHIFT_F7; case 8: return ACT_SHIFT_F8;
+			default: return ACT_NONE;
+		}
+	}
+	switch (f_idx) {
+		case 1: return ACT_F1; case 2: return ACT_F2; case 3: return ACT_F3; case 4: return ACT_F4;
+		case 5: return ACT_F5; case 6: return ACT_F6; case 7: return ACT_F7; case 8: return ACT_F8;
+		case 9: return ACT_F9; case 10: return ACT_F10; case 11: return ACT_F11; case 12: return ACT_F12;
+		default: return ACT_NONE;
+	}
 }
 
 static KeyAction parse_csi(const char *seq) {
@@ -237,23 +279,7 @@ static KeyAction parse_csi(const char *seq) {
 		if (code == 9) return g_mod_shift ? ACT_SHIFT_TAB : ACT_TAB;
 		if (code == 13 || code == 10) { if (g_mod_ctrl || g_mod_alt) return ACT_INSERT_NAME; if (g_mod_shift) return ACT_SHIFT_ENTER; return ACT_ENTER; }
 		if (code == 27) return ACT_ESC;
-		if (code == 57375 && ((mod == 3) || g_mod_alt)) return ACT_ALT_F12;
-		if (code >= 57371 && code <= 57382) {
-			int f_idx = code - 57370;
-			if (f_idx == 1) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F1 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F1 : ACT_F1);
-			if (f_idx == 2) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F2 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F2 : ACT_F2);
-			if (f_idx == 8) return (mod == 8 || (g_mod_ctrl && g_mod_alt && g_mod_shift)) ? ACT_CTRL_ALT_SHIFT_F8 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F8 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F8 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F8 : ACT_F8)));
-			if (f_idx == 3) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F3 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F3 : ACT_F3);
-			if (f_idx == 4) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F4 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F4 : ACT_F4);
-			if (f_idx == 5) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F5 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F5 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F5 : ACT_F5));
-			if (f_idx == 6) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F6 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F6 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F6 : ACT_F6));
-			if (f_idx == 7) return ACT_F7;
-			if (f_idx == 8) return ACT_F8;
-			if (f_idx == 9) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F9 : ACT_F9;
-			if (f_idx == 10) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F10 : ACT_F10;
-			if (f_idx == 11) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F11 : ACT_F11;
-			if (f_idx == 12) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F12 : ACT_F12;
-		}
+		if (code >= 57371 && code <= 57382) return map_fkey(code - 57370, mod);
 		
 		if (code == 127 || code == 8) { if ((mod == 4) || (g_mod_alt && g_mod_shift)) return ACT_ALT_SHIFT_BACKSPACE; if ((mod == 3) || g_mod_alt) return ACT_ALT_BACKSPACE; return ACT_BACKSPACE; }
 
@@ -302,10 +328,10 @@ static KeyAction parse_csi(const char *seq) {
 	}
 	if (final == 'H') { if (mod == 2) return ACT_SHIFT_HOME; if (mod == 4) return ACT_ALT_SHIFT_HOME; if (mod == 5) return ACT_CTRL_HOME; if (mod == 6) return ACT_CTRL_SHIFT_HOME; return ACT_HOME; }
 	if (final == 'F') { if (mod == 2) return ACT_SHIFT_END; if (mod == 4) return ACT_ALT_SHIFT_END; if (mod == 5) return ACT_CTRL_END; if (mod == 6) return ACT_CTRL_SHIFT_END; return ACT_END; }
-	if (final == 'P') return ((mod == 3) || g_mod_alt) ? ACT_ALT_F1 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F1 : ACT_F1);
-	if (final == 'Q') return ((mod == 3) || g_mod_alt) ? ACT_ALT_F2 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F2 : ACT_F2);
-	if (final == 'R') return ((mod == 3) || g_mod_alt) ? ACT_ALT_F3 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F3 : ACT_F3);
-	if (final == 'S') return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F4 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F4 : ACT_F4);
+	if (final == 'P') return map_fkey(1, mod);
+	if (final == 'Q') return map_fkey(2, mod);
+	if (final == 'R') return map_fkey(3, mod);
+	if (final == 'S') return map_fkey(4, mod);
 
 	if (final == '~') {
 		if (p1 == 1 || p1 == 7) { if (mod == 2) return ACT_SHIFT_HOME; if (mod == 4) return ACT_ALT_SHIFT_HOME; if (mod == 5) return ACT_CTRL_HOME; if (mod == 6) return ACT_CTRL_SHIFT_HOME; return ACT_HOME; }
@@ -314,19 +340,19 @@ static KeyAction parse_csi(const char *seq) {
 		if (p1 == 3) return ACT_DELETE;
 		if (p1 == 5) return (mod == 5) ? ACT_CTRL_PGUP : ACT_PGUP;
 		if (p1 == 6) return (mod == 5) ? ACT_CTRL_PGDN : ACT_PGDN;
-		if (p1 == 11) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F1 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F1 : ACT_F1);
-		if (p1 == 12) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F2 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F2 : ACT_F2);
-		if (p1 == 13) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F3 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F3 : ACT_F3);
-		if (p1 == 14) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F4 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F4 : ACT_F4);
-		if (p1 == 15) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F5 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F5 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F5 : ACT_F5));
-		if (p1 == 17) return ((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F6 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F6 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F6 : ACT_F6));
-		if (p1 == 18) { if ((mod == 3) || g_mod_alt) return ACT_ALT_F7; if ((mod == 2) || g_mod_shift) return ACT_SHIFT_F7; if ((mod == 5) || g_mod_ctrl) return ACT_CTRL_F7; return ACT_F7; }
-		if (p1 == 19) return (mod == 8 || (g_mod_ctrl && g_mod_alt && g_mod_shift)) ? ACT_CTRL_ALT_SHIFT_F8 : (((mod == 3) || g_mod_alt) ? ACT_ALT_F8 : (((mod == 2) || g_mod_shift) ? ACT_SHIFT_F8 : (((mod == 5) || g_mod_ctrl) ? ACT_CTRL_F8 : ACT_F8)));
-		if (p1 == 20) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F9 : ACT_F9;
-		if (p1 == 21) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F10 : ACT_F10;
-		if (p1 == 23) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F11 : ACT_F11;
-		if (p1 == 24) return ((mod == 3) || g_mod_alt) ? ACT_ALT_F12 : ACT_F12;
-		if (p1 == 26) return ACT_SHIFT_F4;
+		if (p1 == 11) return map_fkey(1, mod);
+		if (p1 == 12) return map_fkey(2, mod);
+		if (p1 == 13) return map_fkey(3, mod);
+		if (p1 == 14) return map_fkey(4, mod);
+		if (p1 == 15) return map_fkey(5, mod);
+		if (p1 == 17) return map_fkey(6, mod);
+		if (p1 == 18) return map_fkey(7, mod);
+		if (p1 == 19) return map_fkey(8, mod);
+		if (p1 == 20) return map_fkey(9, mod);
+		if (p1 == 21) return map_fkey(10, mod);
+		if (p1 == 23) return map_fkey(11, mod);
+		if (p1 == 24) return map_fkey(12, mod);
+		if (p1 == 26) return map_fkey(4, (mod > 1) ? mod : 4);
 	}
 	return ACT_NONE;
 }

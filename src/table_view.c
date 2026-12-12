@@ -1,0 +1,422 @@
+#define _GNU_SOURCE
+#include <errno.h>
+#include <ncurses.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+#include <wchar.h>
+#include <wctype.h>
+#include "xc.h"
+#include "ui.h"
+#include "input.h"
+#include "encoding.h"
+#include "editor.h"
+#include "sudo_helper.h"
+#include "table_view.h"
+
+typedef struct {
+	char **cells;
+	int col_count;
+} TableRow;
+
+typedef struct {
+	char filepath[MAX_PATH * 2];
+	char encoding[32];
+	char delim;
+	int has_header;
+	int modified;
+	TableRow *rows;
+	int row_count;
+	int row_cap;
+	int max_cols;
+	int *col_widths;
+	int cur_row;
+	int cur_col;
+	int top_row;
+	int left_col;
+	int sort_col;
+	int sort_desc;
+	char search_query[128];
+} TableState;
+
+static int utf8_cols(const char *s) {
+	if (!s || !*s) return 0;
+	int cols = 0;
+	for (const char *p = s; *p; ) {
+		wchar_t wc = 0;
+		int sp = mbtowc(&wc, p, MB_CUR_MAX);
+		if (sp <= 0) { sp = 1; cols += 1; }
+		else { int w = wcwidth(wc); cols += (w > 0 ? w : 1); }
+		p += sp;
+	}
+	return cols;
+}
+
+static void tbl_print_cell(int y, int x, int max_w, const char *s) {
+	if (max_w <= 0 || !s) return;
+	int col = 0;
+	for (const char *p = s; *p && col < max_w; ) {
+		wchar_t wc = 0;
+		int sp = mbtowc(&wc, p, MB_CUR_MAX);
+		if (sp <= 0) { mvaddch(y, x + col, 46); col++; p++; continue; }
+		if (wc == 10 || wc == 13 || wc == 9) wc = 32;
+		int w = wcwidth(wc);
+		if (w < 1) { w = 1; wc = 46; }
+		if (col + w > max_w) break;
+		mvaddnwstr(y, x + col, &wc, 1);
+		col += w;
+		p += sp;
+	}
+}
+
+static void tbl_free(TableState *ts) {
+	for (int r = 0; r < ts->row_count; r++) {
+		for (int c = 0; c < ts->rows[r].col_count; c++) free(ts->rows[r].cells[c]);
+		free(ts->rows[r].cells);
+	}
+	free(ts->rows);
+	free(ts->col_widths);
+	ts->rows = NULL; ts->col_widths = NULL;
+	ts->row_count = 0; ts->row_cap = 0; ts->max_cols = 0;
+}
+
+static void tbl_recalc_widths(TableState *ts) {
+	free(ts->col_widths);
+	ts->max_cols = 1;
+	for (int r = 0; r < ts->row_count; r++) {
+		if (ts->rows[r].col_count > ts->max_cols) ts->max_cols = ts->rows[r].col_count;
+	}
+	ts->col_widths = calloc((size_t)ts->max_cols, sizeof(int));
+	if (!ts->col_widths) return;
+	for (int c = 0; c < ts->max_cols; c++) ts->col_widths[c] = 6;
+	int scan = ts->row_count < 2000 ? ts->row_count : 2000;
+	for (int r = 0; r < scan; r++) {
+		for (int c = 0; c < ts->rows[r].col_count; c++) {
+			int w = utf8_cols(ts->rows[r].cells[c]) + 2;
+			if (w > 34) w = 34;
+			if (w > ts->col_widths[c]) ts->col_widths[c] = w;
+		}
+	}
+}
+
+static char tbl_detect_delim(const char *txt, size_t len) {
+	const char cands[4] = { 59, 44, 9, 124 };
+	long score[4] = { 0, 0, 0, 0 };
+	int in_q = 0, lines = 0;
+	for (size_t i = 0; i < len && lines < 25; i++) {
+		char ch = txt[i];
+		if (ch == 34) in_q = !in_q;
+		else if (ch == 10 && !in_q) lines++;
+		else if (!in_q) {
+			for (int k = 0; k < 4; k++) if (ch == cands[k]) score[k]++;
+		}
+	}
+	int best = 1;
+	for (int k = 0; k < 4; k++) if (score[k] > score[best]) best = k;
+	return score[best] > 0 ? cands[best] : 44;
+}
+
+static void tbl_parse_text(TableState *ts, const char *txt, size_t len) {
+	tbl_free(ts);
+	size_t pos = 0;
+	char *cell_buf = malloc(len + 16);
+	if (!cell_buf) return;
+	while (pos <= len) {
+		if (pos == len && ts->row_count > 0) break;
+		char **cols = NULL;
+		int ccnt = 0, ccap = 0;
+		while (pos <= len) {
+			size_t cl = 0;
+			if (pos < len && txt[pos] == 34) {
+				pos++;
+				while (pos < len) {
+					if (txt[pos] == 34) {
+						if (pos + 1 < len && txt[pos + 1] == 34) { cell_buf[cl++] = 34; pos += 2; }
+						else { pos++; break; }
+					} else cell_buf[cl++] = txt[pos++];
+				}
+				while (pos < len && txt[pos] != ts->delim && txt[pos] != 10 && txt[pos] != 13) pos++;
+			} else {
+				while (pos < len && txt[pos] != ts->delim && txt[pos] != 10 && txt[pos] != 13) {
+					cell_buf[cl++] = txt[pos++];
+				}
+			}
+			cell_buf[cl] = 0;
+			if (ccnt >= ccap) {
+				ccap = ccap ? ccap * 2 : 8;
+				char **nc = realloc(cols, (size_t)ccap * sizeof(char *));
+				if (!nc) break;
+				cols = nc;
+			}
+			cols[ccnt++] = strdup(cell_buf);
+			if (pos < len && txt[pos] == ts->delim) { pos++; continue; }
+			if (pos < len && txt[pos] == 13) pos++;
+			if (pos < len && txt[pos] == 10) pos++;
+			break;
+		}
+		if (ts->row_count >= ts->row_cap) {
+			ts->row_cap = ts->row_cap ? ts->row_cap * 2 : 128;
+			TableRow *nr = realloc(ts->rows, (size_t)ts->row_cap * sizeof(TableRow));
+			if (!nr) { free(cols); break; }
+			ts->rows = nr;
+		}
+		ts->rows[ts->row_count].cells = cols;
+		ts->rows[ts->row_count].col_count = ccnt;
+		ts->row_count++;
+		if (pos >= len) break;
+	}
+	free(cell_buf);
+	if (ts->row_count == 0) {
+		ts->rows = calloc(1, sizeof(TableRow));
+		ts->rows[0].cells = calloc(1, sizeof(char *));
+		ts->rows[0].cells[0] = strdup("");
+		ts->rows[0].col_count = 1;
+		ts->row_count = 1;
+	}
+	tbl_recalc_widths(ts);
+}
+
+static int tbl_load_file(TableState *ts, const char *filepath, int keep_delim, int keep_enc) {
+	if (!keep_enc) snprintf(ts->filepath, sizeof(ts->filepath), "%s", filepath ? filepath : "");
+	FILE *f = fopen(ts->filepath, "rb");
+	if (!f) { tbl_parse_text(ts, "", 0); return 0; }
+	fseek(f, 0, SEEK_END); long fsz = ftell(f); fseek(f, 0, SEEK_SET);
+	if (fsz <= 0) { fclose(f); tbl_parse_text(ts, "", 0); return 1; }
+	char *raw = malloc((size_t)fsz + 1);
+	if (!raw) { fclose(f); return 0; }
+	size_t n = fread(raw, 1, (size_t)fsz, f); fclose(f); raw[n] = 0;
+	if (!keep_enc || !ts->encoding[0]) encoding_detect(raw, n, ts->encoding, sizeof(ts->encoding));
+	char *utf8 = NULL; size_t ulen = 0;
+	if (strcasecmp(ts->encoding, "UTF-8") != 0 && encoding_convert(ts->encoding, "UTF-8", raw, n, &utf8, &ulen)) {
+		free(raw); raw = utf8; n = ulen;
+	}
+	if (!keep_delim || !ts->delim) ts->delim = tbl_detect_delim(raw, n);
+	tbl_parse_text(ts, raw, n);
+	free(raw);
+	return 1;
+}
+
+static int tbl_save_file(TableState *ts) {
+	char tmp_path[64] = ""; int use_sudo = 0;
+	FILE *f = fopen(ts->filepath, "wb");
+	if (!f && (errno == EACCES || errno == EPERM)) {
+		snprintf(tmp_path, sizeof(tmp_path), "/tmp/xc_tbl_XXXXXX");
+		int tfd = mkstemp(tmp_path);
+		if (tfd >= 0) { f = fdopen(tfd, "wb"); if (f) use_sudo = 1; else { close(tfd); unlink(tmp_path); } }
+	}
+	if (!f) { ui_message("Save Error", "Cannot open file for writing"); return 0; }
+	if (strcasecmp(ts->encoding, "UTF-8-BOM") == 0) fwrite("\xEF\xBB\xBF", 1, 3, f);
+	const char *senc = (ts->encoding[0] && strcasecmp(ts->encoding, "UTF-8-BOM") != 0) ? ts->encoding : "UTF-8";
+	for (int r = 0; r < ts->row_count; r++) {
+		for (int col = 0; col < ts->rows[r].col_count; col++) {
+			const char *val = ts->rows[r].cells[col] ? ts->rows[r].cells[col] : "";
+			int need_q = (strchr(val, ts->delim) || strchr(val, 34) || strchr(val, 10) || strchr(val, 13));
+			size_t vlen = strlen(val);
+			char *esc = malloc(vlen * 2 + 4);
+			size_t ep = 0;
+			if (need_q) esc[ep++] = 34;
+			for (size_t i = 0; i < vlen; i++) { if (val[i] == 34) esc[ep++] = 34; esc[ep++] = val[i]; }
+			if (need_q) esc[ep++] = 34;
+			esc[ep] = 0;
+			if (strcasecmp(senc, "UTF-8") != 0) {
+				char *ob = NULL; size_t ol = 0;
+				if (encoding_convert("UTF-8", senc, esc, ep, &ob, &ol)) { fwrite(ob, 1, ol, f); free(ob); }
+				else fwrite(esc, 1, ep, f);
+			} else fwrite(esc, 1, ep, f);
+			free(esc);
+			if (col + 1 < ts->rows[r].col_count) fputc(ts->delim, f);
+		}
+		fputc(10, f);
+	}
+	fclose(f);
+	if (use_sudo) {
+		int rc = sudo_write_from_temp(tmp_path, ts->filepath);
+		unlink(tmp_path);
+		if (rc != 0) { ui_message("Save Error", "Failed to save with sudo"); return 0; }
+	}
+	ts->modified = 0; ui_set_status_toast("Table saved", 2, 12);
+	return 1;
+}
+
+static const char *tbl_get_cell(const TableState *ts, int r, int c) {
+	if (r < 0 || r >= ts->row_count || c < 0 || c >= ts->rows[r].col_count) return "";
+	return ts->rows[r].cells[c] ? ts->rows[r].cells[c] : "";
+}
+
+static void tbl_set_cell(TableState *ts, int r, int c, const char *val) {
+	if (r < 0 || r >= ts->row_count || c < 0) return;
+	if (c >= ts->rows[r].col_count) {
+		char **nc = realloc(ts->rows[r].cells, (size_t)(c + 1) * sizeof(char *));
+		if (!nc) return;
+		for (int k = ts->rows[r].col_count; k <= c; k++) nc[k] = strdup("");
+		ts->rows[r].cells = nc; ts->rows[r].col_count = c + 1;
+	}
+	free(ts->rows[r].cells[c]);
+	ts->rows[r].cells[c] = strdup(val ? val : "");
+	ts->modified = 1; tbl_recalc_widths(ts);
+}
+
+static int g_tbl_sort_col = 0, g_tbl_sort_desc = 0;
+static int tbl_row_cmp(const void *a, const void *b) {
+	const TableRow *ra = (const TableRow *)a, *rb_r = (const TableRow *)b;
+	const char *sa = (g_tbl_sort_col < ra->col_count && ra->cells[g_tbl_sort_col]) ? ra->cells[g_tbl_sort_col] : "";
+	const char *sb = (g_tbl_sort_col < rb_r->col_count && rb_r->cells[g_tbl_sort_col]) ? rb_r->cells[g_tbl_sort_col] : "";
+	char *ea = NULL, *eb = NULL;
+	double da = strtod(sa, &ea), db = strtod(sb, &eb);
+	int cmp = (*sa && ea && !*ea && *sb && eb && !*eb) ? ((da > db) - (da < db)) : strcasecmp(sa, sb);
+	return g_tbl_sort_desc ? -cmp : cmp;
+}
+
+static void tbl_draw(const TableState *ts, int h, int w) {
+	bkgd(COLOR_PAIR(1)); werase(stdscr);
+	attrset(COLOR_PAIR(2)); mvhline(0, 0, 32, w);
+	const char *bn = strrchr(ts->filepath, 47); bn = bn ? bn + 1 : ts->filepath;
+	const char *dname = (ts->delim == 9) ? "TAB" : (ts->delim == 59 ? ";" : (ts->delim == 124 ? "|" : ","));
+	char rinfo[128];
+	snprintf(rinfo, sizeof(rinfo), " [TABLE] [%s] [Delim:%s] R:%d/%d C:%d/%d ",
+		ts->encoding[0] ? ts->encoding : "UTF-8", dname, ts->cur_row + 1, ts->row_count, ts->cur_col + 1, ts->max_cols);
+	int rlen = (int)strlen(rinfo);
+	if (w > rlen + 4) mvprintw(0, 1, "%s%.*s", ts->modified ? "*" : "", w - rlen - 3, bn);
+	if (w > rlen) mvprintw(0, w - rlen, "%s", rinfo);
+
+	int row_num_w = 6, y = 1, max_y = h - 2;
+	if (ts->has_header && ts->row_count > 0 && y < max_y) {
+		attrset(COLOR_PAIR(7) | A_BOLD); mvhline(y, 0, 32, w); mvprintw(y, 0, "  #  |");
+		int x = row_num_w;
+		for (int c = ts->left_col; c < ts->max_cols && x < w; c++) {
+			int cw = ts->col_widths[c];
+			int is_c = (ts->cur_row == 0 && ts->cur_col == c);
+			attrset(is_c ? (COLOR_PAIR(86) | A_BOLD) : (COLOR_PAIR(7) | A_BOLD));
+			tbl_print_cell(y, x + 1, (x + cw - 1 < w ? cw - 2 : w - x - 1), tbl_get_cell(ts, 0, c));
+			attrset(COLOR_PAIR(7) | A_BOLD);
+			if (x + cw - 1 < w) mvaddch(y, x + cw - 1, 124);
+			x += cw;
+		}
+		y++;
+	}
+	int start_r = ts->top_row;
+	if (ts->has_header && start_r == 0) start_r = 1;
+	for (int r = start_r; r < ts->row_count && y < max_y; r++, y++) {
+		attrset(COLOR_PAIR(1)); mvhline(y, 0, 32, w);
+		attrset(COLOR_PAIR(7)); mvprintw(y, 0, "%4d |", r + 1);
+		int x = row_num_w;
+		for (int c = ts->left_col; c < ts->max_cols && x < w; c++) {
+			int cw = ts->col_widths[c];
+			int is_c = (r == ts->cur_row && c == ts->cur_col);
+			attrset(is_c ? (COLOR_PAIR(86) | A_BOLD) : COLOR_PAIR(1));
+			if (is_c) mvhline(y, x, 32, (x + cw - 1 < w) ? (cw - 1) : (w - x));
+			tbl_print_cell(y, x + 1, (x + cw - 1 < w ? cw - 2 : w - x - 1), tbl_get_cell(ts, r, c));
+			attrset(COLOR_PAIR(1));
+			if (x + cw - 1 < w) mvaddch(y, x + cw - 1, 124);
+			x += cw;
+		}
+	}
+	attrset(COLOR_PAIR(2)); mvhline(h - 2, 0, 32, w);
+	char preview[1024];
+	snprintf(preview, sizeof(preview), " [R%d:C%d] %s", ts->cur_row + 1, ts->cur_col + 1, tbl_get_cell(ts, ts->cur_row, ts->cur_col));
+	tbl_print_cell(h - 2, 0, w - 1, preview);
+
+	const char *labels[12] = { "Help", "Save", ts->has_header ? "NoHdr" : "Header", "TextEd", "Delim", "Sort", "Search", "DelRow", "CodePg", "Quit", "InsRow", "" };
+	attrset(COLOR_PAIR(6)); mvhline(h - 1, 0, 32, w);
+	int col_w = w / 12; if (col_w < 3) col_w = 3;
+	for (int i = 0; i < 12; i++) {
+		int bx = i * col_w; if (bx >= w) break;
+		int iw = (i == 11) ? (w - bx) : col_w;
+		attrset(COLOR_PAIR(6)); mvprintw(h - 1, bx, "%d", i + 1);
+		int nl = (i >= 9) ? 2 : 1;
+		if (iw > nl) { attrset(COLOR_PAIR(2)); mvprintw(h - 1, bx + nl, "%-*.*s", iw - nl, iw - nl, labels[i]); }
+	}
+	ui_draw_status_toast(w);
+}
+
+void ui_table_file(const char *filepath) {
+	TableState ts; memset(&ts, 0, sizeof(ts)); ts.has_header = 1; ts.sort_col = -1;
+	if (!tbl_load_file(&ts, filepath, 0, 0)) { ui_message("Error", "Cannot open table file"); return; }
+	int open_text_ed = 0; curs_set(0);
+	while (1) {
+		int h, w; getmaxyx(stdscr, h, w);
+		int vis_rows = h - 3 - (ts.has_header ? 1 : 0); if (vis_rows < 1) vis_rows = 1;
+		if (ts.cur_row < 0) ts.cur_row = 0;
+		if (ts.cur_row >= ts.row_count) ts.cur_row = ts.row_count - 1;
+		if (ts.cur_col < 0) ts.cur_col = 0;
+		if (ts.cur_col >= ts.max_cols) ts.cur_col = ts.max_cols - 1;
+		int min_top = ts.has_header ? 1 : 0;
+		if (ts.cur_row >= min_top && ts.cur_row < ts.top_row) ts.top_row = ts.cur_row;
+		if (ts.cur_row >= ts.top_row + vis_rows) ts.top_row = ts.cur_row - vis_rows + 1;
+		if (ts.top_row < min_top) ts.top_row = min_top;
+		if (ts.cur_col < ts.left_col) ts.left_col = ts.cur_col;
+		while (ts.left_col < ts.cur_col) {
+			int used = 6; for (int k = ts.left_col; k <= ts.cur_col; k++) used += ts.col_widths[k];
+			if (used <= w) break;
+			ts.left_col++;
+		}
+		tbl_draw(&ts, h, w); wnoutrefresh(stdscr); doupdate();
+		InputEvent ev = input_read();
+		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }
+		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == h - 1) {
+			int cw = w / 12; if (cw < 3) cw = 3; int idx = ev.mouse_x / cw; if (idx > 11) idx = 11;
+			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_F5, ACT_F6, ACT_F7, ACT_F8, ACT_F9, ACT_F10, ACT_INSERT, ACT_NONE };
+			ev.action = fk[idx];
+		}
+		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard unsaved table changes?")) continue; break; }
+		if (ev.action == ACT_F4) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard table changes and open in Text Editor?")) continue; open_text_ed = 1; break; }
+		if (ev.action == ACT_F1) ui_help();
+		else if (ev.action == ACT_F2) tbl_save_file(&ts);
+		else if (ev.action == ACT_F3) ts.has_header = !ts.has_header;
+		else if (ev.action == ACT_F5) {
+			const char *dlist[4] = { ", (Comma)", "; (Semicolon)", "\t (Tab)", "| (Pipe)" }; char dp[32] = "";
+			if (ui_dialog_menu("CSV Delimiter", dlist, 4, dp, sizeof(dp))) {
+				char nd = (dp[0] == 92) ? 9 : dp[0];
+				if (!ts.modified || ui_confirm("Reload Table", "Discard edits and re-parse with new delimiter?")) { ts.delim = nd; ts.modified = 0; tbl_load_file(&ts, ts.filepath, 1, 1); }
+			}
+		} else if (ev.action == ACT_F6 && ts.row_count > (ts.has_header ? 2 : 1)) {
+			g_tbl_sort_col = ts.cur_col; g_tbl_sort_desc = (ts.sort_col == ts.cur_col) ? !ts.sort_desc : 0;
+			ts.sort_col = ts.cur_col; ts.sort_desc = g_tbl_sort_desc;
+			int off = ts.has_header ? 1 : 0; qsort(ts.rows + off, (size_t)(ts.row_count - off), sizeof(TableRow), tbl_row_cmp); ts.modified = 1;
+		} else if (ev.action == ACT_F7) {
+			if (ui_input("Search Table (F7)", "Text to find in cells:", ts.search_query, sizeof(ts.search_query)) && ts.search_query[0]) {
+				for (int step = 1; step <= ts.row_count * ts.max_cols; step++) {
+					int lin = (ts.cur_row * ts.max_cols + ts.cur_col + step) % (ts.row_count * ts.max_cols);
+					int rr = lin / ts.max_cols, cc = lin % ts.max_cols;
+					if (strcasestr(tbl_get_cell(&ts, rr, cc), ts.search_query)) { ts.cur_row = rr; ts.cur_col = cc; break; }
+				}
+			}
+		} else if (ev.action == ACT_F8 && ts.row_count > 1) {
+			for (int k = 0; k < ts.rows[ts.cur_row].col_count; k++) free(ts.rows[ts.cur_row].cells[k]);
+			free(ts.rows[ts.cur_row].cells);
+			memmove(&ts.rows[ts.cur_row], &ts.rows[ts.cur_row + 1], (size_t)(ts.row_count - ts.cur_row - 1) * sizeof(TableRow));
+			ts.row_count--; ts.modified = 1; tbl_recalc_widths(&ts);
+		} else if (ev.action == ACT_F9) {
+			char pe[32] = "";
+			if (encoding_ui_select(ts.encoding, pe, sizeof(pe))) {
+				snprintf(ts.encoding, sizeof(ts.encoding), "%s", pe);
+				if (!ts.modified) tbl_load_file(&ts, ts.filepath, 1, 1); else ts.modified = 1;
+			}
+		} else if (ev.action == ACT_INSERT) {
+			if (ts.row_count >= ts.row_cap) { ts.row_cap = ts.row_cap ? ts.row_cap * 2 : 128; TableRow *nr = realloc(ts.rows, (size_t)ts.row_cap * sizeof(TableRow)); if (nr) ts.rows = nr; }
+			int ins = ts.cur_row + 1;
+			memmove(&ts.rows[ins + 1], &ts.rows[ins], (size_t)(ts.row_count - ins) * sizeof(TableRow));
+			ts.rows[ins].col_count = ts.max_cols; ts.rows[ins].cells = calloc((size_t)ts.max_cols, sizeof(char *));
+			for (int k = 0; k < ts.max_cols; k++) ts.rows[ins].cells[k] = strdup("");
+			ts.row_count++; ts.cur_row = ins; ts.modified = 1;
+		} else if (ev.action == ACT_ENTER) {
+			char ebuf[2048], tbuf[64]; snprintf(ebuf, sizeof(ebuf), "%s", tbl_get_cell(&ts, ts.cur_row, ts.cur_col));
+			snprintf(tbuf, sizeof(tbuf), "Edit Cell [R%d:C%d]", ts.cur_row + 1, ts.cur_col + 1);
+			if (ui_input(tbuf, "Cell value:", ebuf, sizeof(ebuf))) tbl_set_cell(&ts, ts.cur_row, ts.cur_col, ebuf);
+		} else if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) ts.cur_row--;
+		else if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) ts.cur_row++;
+		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) ts.cur_col--;
+		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) ts.cur_col++;
+		else if (ev.action == ACT_HOME) ts.cur_col = 0;
+		else if (ev.action == ACT_END) ts.cur_col = ts.max_cols - 1;
+		else if (ev.action == ACT_CTRL_HOME) { ts.cur_row = 0; ts.cur_col = 0; }
+		else if (ev.action == ACT_CTRL_END) ts.cur_row = ts.row_count - 1;
+		else if (ev.action == ACT_PGUP) ts.cur_row -= vis_rows;
+		else if (ev.action == ACT_PGDN) ts.cur_row += vis_rows;
+	}
+	char fp_copy[MAX_PATH * 2]; snprintf(fp_copy, sizeof(fp_copy), "%s", ts.filepath);
+	tbl_free(&ts); clearok(stdscr, TRUE); touchwin(stdscr);
+	if (open_text_ed) ui_edit_file(fp_copy);
+}
