@@ -2853,7 +2853,7 @@ void ui_help(void) {
 		"  File Associations  ~/.config/xcommander/assoc (Enter / F3 / F4 rules; F9->Commands)",
 		"  Ctrl+I             Toggle Info Panel (dir size, Git branch, perms, disk)",
 		"  F3                 View file (Text/Hex, Kitty PNG/JPG/WebP/RGB/RGBA) or dir size",
-		"                       F8 in F3/F4: Switch / convert code page (~/.config/xcommander/encodings)",
+		"                       F9 (F3) / F8 (F4): Switch / convert code page (~/.config/xcommander/encodings)",
 		"                       Image F3: +/-/0 Zoom, Arrows Pan, F4 Toggle Hex",
 		"                       Next / Prev file in F3: Ctrl+PgDn/PgUp or ] / [",
 		"                       Delete in F3: F8 / Del (Trash), Shift+F8 (Permanent)",

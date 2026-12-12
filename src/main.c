@@ -2238,8 +2238,7 @@ int main(int argc, char **argv) {
 				ui_edit_file_ex(fp, start_ln, start_cl, &end_ln, &end_cl);
 				file_history_add_entry(NULL, "Edit", end_ln, end_cl, fp);
 				file_history_save();
-				load_directory(&left_panel);
-				load_directory(&right_panel);
+				reload_panels_keep_cursor();
 			}
 		} else if (ev.action == ACT_SHIFT_F4) {
 			if (create_and_edit_file(active_panel) > 0) {
