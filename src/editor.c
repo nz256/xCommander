@@ -1001,17 +1001,17 @@ static void ed_draw_bars(const EditorState *ed, int height, int width) {
 		"Help", "Save", ed->mark_mode ? "Unmark" : "Mark", ed->syntax_enabled ? "NoSyn" : "Syntax", ed->show_whitespace ? "NoSpc" : "Spaces",
 		"View", "Search", "CodePg", ed->auto_indent ? "Ind:On" : "Ind:Of", "Quit", "Plugin", ""
 	};
-	if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
+	if (g_mod_ctrl || g_mod_alt || g_mod_shift) {
 		for (int i = 0; i < 12; i++) labels[i] = "";
-		labels[6] = "Replac";
-	} else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
-		for (int i = 0; i < 12; i++) labels[i] = "";
-		labels[1] = "SaveAs";
-		labels[4] = "TabMod";
-		labels[6] = "Next";
-	} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
-		for (int i = 0; i < 12; i++) labels[i] = "";
-		labels[7] = "Goto";
+		if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
+			labels[6] = "Replac";
+		} else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
+			labels[1] = "SaveAs";
+			labels[4] = "TabMod";
+			labels[6] = "Next";
+		} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
+			labels[7] = "Goto";
+		}
 	}
 	attrset(COLOR_PAIR(6));
 	mvhline(height - 1, 0, ' ', width);
@@ -2604,11 +2604,14 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 			if (ev.mouse_y == height - 1) {
 				int col_w = width / 12; if (col_w < 3) col_w = 3;
 				int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
-				const KeyAction fk[12] = {
-					ACT_F1, g_mod_shift ? ACT_SHIFT_F2 : ACT_F2, ACT_F3, ACT_F4, g_mod_shift ? ACT_SHIFT_F5 : ACT_F5,
-					ACT_F6, ACT_F7, g_mod_alt ? ACT_ALT_F8 : ACT_F8, ACT_F9, ACT_F10, ACT_F11, ACT_F12
-				};
-				ev.action = fk[idx];
+				const KeyAction base_fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_F5, ACT_F6, ACT_F7, ACT_F8, ACT_F9, ACT_F10, ACT_F11, ACT_F12 };
+				if (!g_mod_ctrl && !g_mod_alt && !g_mod_shift) ev.action = base_fk[idx];
+				else if (g_mod_ctrl && !g_mod_alt && !g_mod_shift && idx == 6) ev.action = ACT_CTRL_F7;
+				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 1) ev.action = ACT_SHIFT_F2;
+				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 4) ev.action = ACT_SHIFT_F5;
+				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 6) ev.action = ACT_SHIFT_F7;
+				else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift && idx == 7) ev.action = ACT_ALT_F8;
+				else ev.action = ACT_NONE;
 			} else if (ev.mouse_y >= 1 && ev.mouse_y < height - 1) {
 				int target_y = ed.top_line + (ev.mouse_y - 1);
 				if (target_y >= ed.line_count) target_y = ed.line_count - 1;

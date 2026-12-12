@@ -319,6 +319,9 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	tbl_print_cell(h - 2, 0, w - 1, preview);
 
 	const char *labels[12] = { "Help", "Save", ts->has_header ? "NoHdr" : "Header", "TextEd", "Delim", "Sort", "Search", "DelRow", "CodePg", "Quit", "InsRow", "" };
+	if (g_mod_ctrl || g_mod_alt || g_mod_shift) {
+		for (int i = 0; i < 12; i++) labels[i] = "";
+	}
 	attrset(COLOR_PAIR(6)); mvhline(h - 1, 0, 32, w);
 	int col_w = w / 12; if (col_w < 3) col_w = 3;
 	for (int i = 0; i < 12; i++) {
@@ -358,7 +361,7 @@ void ui_table_file(const char *filepath) {
 		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == h - 1) {
 			int cw = w / 12; if (cw < 3) cw = 3; int idx = ev.mouse_x / cw; if (idx > 11) idx = 11;
 			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_F5, ACT_F6, ACT_F7, ACT_F8, ACT_F9, ACT_F10, ACT_INSERT, ACT_NONE };
-			ev.action = fk[idx];
+			ev.action = (!g_mod_ctrl && !g_mod_alt && !g_mod_shift) ? fk[idx] : ACT_NONE;
 		}
 		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard unsaved table changes?")) continue; break; }
 		if (ev.action == ACT_F4) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard table changes and open in Text Editor?")) continue; open_text_ed = 1; break; }
