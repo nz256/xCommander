@@ -30,6 +30,7 @@
 #include "viewer.h"
 #include "editor.h"
 #include "table_view.h"
+#include "calc.h"
 
 Panel left_panel, right_panel;
 Panel *active_panel = NULL;
@@ -1341,6 +1342,36 @@ done:
 	return (strncmp(resp, "CANCEL", 6) == 0) ? 1 : 0;
 }
 
+static double panels_calc_selected_size(void) {
+	if (!active_panel || active_panel->count <= 0) return 0.0;
+	double total = 0.0;
+	int marked = 0;
+	for (int i = 0; i < active_panel->count; i++) {
+		if (active_panel->files[i].is_selected) {
+			total += (double)active_panel->files[i].size;
+			marked++;
+		}
+	}
+	if (marked > 0) return total;
+	int sel = active_panel->selected;
+	if (sel >= 0 && sel < active_panel->count && strcmp(active_panel->files[sel].name, "..") != 0) {
+		return (double)active_panel->files[sel].size;
+	}
+	return 0.0;
+}
+
+static void panels_open_calculator(void) {
+	CalcContext *ctx = calc_global_ctx();
+	ctx->var_size = panels_calc_selected_size();
+	char hint[128], s_sz[64];
+	calc_format_number(ctx->var_size, s_sz, sizeof(s_sz));
+	snprintf(hint, sizeof(hint), "Vars: size=%s B, ans | Tab: ALG/RPN | Ctrl+J: Insert", s_sz);
+	char out[128] = "";
+	if (ui_calc_dialog("", hint, out, sizeof(out)) && out[0]) {
+		wchar_t wout[128] = {0}; mbstowcs(wout, out, 127); cmdline_insert_wstr(wout);
+	}
+}
+
 int main(int argc, char **argv) {
 	char start_cwd[MAX_PATH] = "";
 	(void)!getcwd(start_cwd, sizeof(start_cwd));
@@ -1997,6 +2028,24 @@ int main(int argc, char **argv) {
 			}
 			history_add(full_cmd);
 			history_save();
+			if (full_cmd[0] == '=') {
+				CalcContext *ctx = calc_global_ctx();
+				ctx->var_size = panels_calc_selected_size();
+				double val = 0.0; char err[128] = "";
+				if (calc_eval(ctx, full_cmd + 1, &val, err, sizeof(err))) {
+					char dec[64], hex[64], bin[96], sz[64], toast[160];
+					calc_format_all(val, dec, sizeof(dec), hex, sizeof(hex), bin, sizeof(bin), sz, sizeof(sz));
+					clipboard_copy(dec);
+					if (terminal_mode) printf("  = %s  (%s | %s) [copied]\r\n", dec, hex, sz);
+					else { snprintf(toast, sizeof(toast), "= %s (%s) [copied]", dec, hex); ui_set_status_toast(toast, 4, 12); }
+					cmdline_clear();
+				} else {
+					if (terminal_mode) printf("  Calc error: %s\r\n", err);
+					else ui_set_status_toast(err, 4, 17);
+				}
+				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt_ex(cmd_wbuf, 1);
+				continue;
+			}
 			if (ui_try_builtin_dialog_cmd(full_cmd)) {
 				cmdline_clear();
 				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt_ex(cmd_wbuf, 1);
@@ -2094,10 +2143,12 @@ int main(int argc, char **argv) {
 			else if (ma == MB_C_SWAP)      ev.action = ACT_CTRL_U;
 			else if (ma == MB_C_USERMENU)  ev.action = ACT_F2;
 			else if (ma == MB_C_ASSOC)     { ui_file_assoc_menu(); draw_screen(); sync_refresh(); continue; }
+			else if (ma == MB_C_CALC)      { panels_open_calculator(); draw_screen(); sync_refresh(); continue; }
 			else if (ma == MB_O_COLORIZE)  ev.action = ACT_ALT_F12;
 			else if (ma == MB_O_HIDDEN)    { g_show_hidden = !g_show_hidden; reload_panels_keep_cursor(); draw_screen(); sync_refresh(); continue; }
 		}
 		if (ev.action == ACT_CTRL_I) { g_info_panel = !g_info_panel; draw_screen(); sync_refresh(); continue; }
+		if (ev.action == ACT_CTRL_ALT_C) { panels_open_calculator(); draw_screen(); sync_refresh(); continue; }
 		if (ev.action == ACT_ALT_F12) { ui_toggle_auto_colorize(); draw_screen(); sync_refresh(); continue; }
 		if (ev.action == ACT_TAB) active_panel = (active_panel == &left_panel) ? &right_panel : &left_panel;
 		else if (ev.action == ACT_CTRL_R) { reload_panels_keep_cursor(); clearok(stdscr, TRUE); }

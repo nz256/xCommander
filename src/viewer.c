@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <wchar.h>
@@ -15,6 +16,7 @@ extern Panel *active_panel;
 #include "plugins.h"
 #include "input.h"
 #include "viewer.h"
+#include "calc.h"
 #include "encoding.h"
 #include "editor.h"
 #include "kitty_gfx.h"
@@ -540,6 +542,19 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 				break;
 			}
 			clearok(stdscr, TRUE);
+		} else if (ev.action == ACT_CTRL_ALT_C) {
+			CalcContext *ctx = calc_global_ctx();
+			ctx->var_size = (double)vs.raw_size;
+			ctx->var_off = (double)vs.cur_byte;
+			char hint[128], out[128] = "";
+			if (vs.hex_mode) snprintf(hint, sizeof(hint), "Hex: off=0x%zX, size=%zu | Ctrl+J: Jump to offset", vs.cur_byte, vs.raw_size);
+			else snprintf(hint, sizeof(hint), "View: size=%zu B, ans | Tab: ALG/RPN", vs.raw_size);
+			if (ui_calc_dialog("", hint, out, sizeof(out)) && out[0] && vs.hex_mode && vs.raw_size > 0) {
+				size_t jump = (size_t)llround(ctx->ans);
+				if (jump >= vs.raw_size) jump = vs.raw_size - 1;
+				vs.cur_byte = jump;
+				vs.top_line = (int)(jump / 16);
+			}
 		} else if (ev.action == ACT_F1) {
 			ui_help();
 		} else if (ev.action == ACT_F9 && !img_mode) {

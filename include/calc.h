@@ -1,0 +1,29 @@
+#ifndef CALC_H
+#define CALC_H
+
+#include <stddef.h>
+
+#define CALC_STACK_MAX 8
+#define CALC_MAX_COLS  64
+
+typedef struct {
+	int rpn_mode;
+	double stack[CALC_STACK_MAX];
+	int stack_len;
+	double ans;
+	double var_size;
+	double var_off;
+	double col_vals[CALC_MAX_COLS];
+	int col_count;
+} CalcContext;
+
+void calc_ctx_init(CalcContext *ctx);
+CalcContext *calc_global_ctx(void);
+int calc_eval(CalcContext *ctx, const char *expr, double *out_val, char *err, size_t err_sz);
+void calc_format_number(double val, char *out, size_t out_sz);
+void calc_format_all(double val, char *dec_out, size_t dec_sz, char *hex_out, size_t hex_sz, char *bin_out, size_t bin_sz, char *size_out, size_t size_sz);
+
+/* Returns: 0 = closed/cancelled, 1 = insert result into caller (written to out_str) */
+int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str, size_t out_sz);
+
+#endif

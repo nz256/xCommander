@@ -1,0 +1,32 @@
+# Built-in ALG / RPN Calculator in `xCommander` (`Ctrl+Alt+C` / `Ctrl+Alt+=`)
+
+## 1. Launch & Quick Evaluation Modes
+
+`xCommander` includes a fast, zero-dependency native C math engine (`src/calc.c`) accessible across every view:
+
+* **`Ctrl+Alt+C`** (or `F9` -> `Commands` -> `Calculator`): Opens the interactive calculator dialog (`16`-row fixed window) with live `DEC`, `HEX`, `BIN`, and `SIZE` (`KiB`/`MiB`/`GiB`/`TiB`) readouts, persistent `ans` variable, and an 8-level RPN stack (`X, Y, Z, T...`).
+* **`= <expression>` in the Panel Command Line**: Type `= 2^16 + 512` or `= size / 1024 / 1024` and press `Enter` for instant evaluation — displays `DEC` and `HEX` in the status toast and copies the decimal result to the clipboard without spawning a shell.
+* **`Ctrl+Alt+=` (Instant Inline Evaluation)**: Evaluates the selected text or expression on the current line in the `F4` Editor (including `5*65+5=` / `5*65+5=10` -> `5*65+5=330` and inside `Ctrl+.` / `Run All` macros) or evaluates the active cell in the `Alt+Shift+F4` Table Editor (`= c1 * c2`, `c1 c2 *`, etc.) in place.
+
+---
+
+## 2. Algebraic (`ALG`) vs Reverse Polish Notation (`RPN`)
+
+Press **`Tab`** or **`F2`** inside the calculator dialog to toggle between **`ALG`** and **`RPN`** modes (RPN expressions like `12 4 *` are also auto-detected in `ALG` mode):
+
+| Feature | Algebraic Mode (`ALG`) | Reverse Polish Notation (`RPN`) |
+| :--- | :--- | :--- |
+| **Syntax** | `2 + 3 * (4 ^ 2)`, `sin(pi / 2)` | `2 3 4 2 ^ * +`, or step-by-step with `Enter` |
+| **Stack Ops** | `ans` holds last result | Live `X, Y, Z, T` stack; `dup`, `swap`, `drop`, `over`, `rot`, `clear`, `neg` |
+| **Operators** | `+`, `-`, `*`, `/`, `%`, `^` (`**`), `&`, `|`, `~`, `<<`, `>>` | `+`, `-`, `*`, `/`, `%`, `^`, `&`, `|`, `~`, `<<`, `>>` |
+| **Functions** | `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `ln`, `log`, `log2`, `exp`, `abs`, `floor`, `ceil`, `round`, `deg`, `rad`, `pow(a,b)`, `min(a,b)`, `max(a,b)`, `xor(a,b)` | Single-argument functions apply directly to top of stack `X` |
+| **Literals & Constants** | `0xFF` (hex), `0b1010` (bin), `64K`, `2M`, `1G`, `pi`, `e` | Same literals, suffixes, and constants |
+
+---
+
+## 3. Context Variables & Actions
+
+* **Panels (`Ctrl+Alt+C` / `= expr`)**: `size` automatically equals the total byte size of marked items (or the item under cursor). Press `Ctrl+J` / `Shift+Enter` (`Insert`) to insert the result into the command line.
+* **Viewer (`F3` -> `Ctrl+Alt+C`)**: `size` equals file size; in **Hex** mode `off` equals the current byte offset, and pressing `Ctrl+J` (`Insert`) jumps directly to the calculated byte offset.
+* **Built-in Editor (`F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=`)**: Evaluates the selection or expression before cursor (`Ctrl+J` replaces selection with result). Both `Ctrl+Alt+C` and `Ctrl+Alt+=` are recorded and replayed inside **keyboard macros (`Ctrl+.` / `Ctrl+M` -> `Run All`)**.
+* **Table Editor (`Alt+Shift+F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=`)**: Variables `c1..c64` hold the numeric values of columns `1..64` in the current row; `Ctrl+J` or `Ctrl+Alt+=` writes the computed result into the active cell (with `Ctrl+Z` Undo support).

@@ -16,6 +16,7 @@
 #include "exec.h"
 #include "input.h"
 #include "editor.h"
+#include "calc.h"
 #include "encoding.h"
 #include "viewer.h"
 
@@ -33,7 +34,7 @@ typedef struct {
 	int modified;
 } EditorSnap;
 
-#define MAX_UNDO 64
+#define MAX_UNDO 256
 
 typedef enum {
 	TOK_NORMAL = 0,
@@ -817,6 +818,8 @@ static void ed_macro_preview(const EdMacro *m, char *out, size_t sz) {
 			case ACT_CTRL_C: tag = "<C-C>"; break;
 			case ACT_CTRL_D: tag = "<C-D>"; break;
 			case ACT_CTRL_SHIFT_D: tag = "<Dup>"; break;
+			case ACT_CTRL_ALT_C: tag = "<Calc>"; break;
+			case ACT_CTRL_ALT_EQ: tag = "<Eval>"; break;
 			case ACT_CTRL_R: tag = "<Redo>"; break;
 			case ACT_CTRL_V: tag = "<C-V>"; break;
 			case ACT_CTRL_X: tag = "<C-X>"; break;
@@ -2224,6 +2227,104 @@ static void ed_move_word_right(EditorState *ed) {
 	while (ed->cur_x < ln->len && !ed_is_word_ch(ln->text[ed->cur_x])) ed->cur_x++;
 }
 
+static void ed_calc_action(EditorState *ed, int interactive) {
+	char *sel = NULL;
+	int had_sel = 0;
+	if (ed->sel_active) {
+		int sy1 = ed->sel_start_y, sx1 = ed->sel_start_x, sy2 = ed->sel_end_y, sx2 = ed->sel_end_x;
+		if (sy1 > sy2 || (sy1 == sy2 && sx1 > sx2)) { int ty = sy1; sy1 = sy2; sy2 = ty; int tx = sx1; sx1 = sx2; sx2 = tx; }
+		if (sy1 == sy2 && sy1 >= 0 && sy1 < ed->line_count) {
+			EditorLine *ln = &ed->lines[sy1];
+			if (sx1 < 0) sx1 = 0;
+			if (sx2 > ln->len) sx2 = ln->len;
+			if (sx2 > sx1 && sx2 - sx1 < 1000) {
+				wchar_t *ws = calloc((size_t)(sx2 - sx1 + 1), sizeof(wchar_t));
+				wmemcpy(ws, ln->text + sx1, (size_t)(sx2 - sx1));
+				sel = malloc((size_t)(sx2 - sx1) * 4 + 4);
+				wcstombs(sel, ws, (size_t)(sx2 - sx1) * 4 + 3);
+				free(ws);
+				if (sel && sel[0]) had_sel = 1;
+			}
+		}
+	}
+	char line_expr[1024] = "";
+	int rep_start = -1, rep_end = -1;
+	if (!had_sel && ed->cur_y >= 0 && ed->cur_y < ed->line_count) {
+		EditorLine *ln = &ed->lines[ed->cur_y];
+		int end_x = (ed->cur_x > ln->len) ? ln->len : ed->cur_x;
+		int eq_pos = -1;
+		for (int i = end_x - 1; i >= 0; i--) {
+			if (ln->text[i] == L'=') { eq_pos = i; break; }
+		}
+		int lhs_has_op = 0;
+		if (eq_pos > 0) {
+			for (int i = 0; i < eq_pos; i++) {
+				wchar_t c = ln->text[i];
+				if (c == L'+' || c == L'-' || c == L'*' || c == L'/' || c == L'^' || c == L'%') { lhs_has_op = 1; break; }
+			}
+		}
+		if (eq_pos > 0 && lhs_has_op) {
+			int s1 = 0;
+			for (int i = eq_pos - 1; i >= 0; i--) {
+				wchar_t c = ln->text[i];
+				if (c == L':' || c == L';' || c == L',') { s1 = i + 1; break; }
+			}
+			while (s1 < eq_pos && (ln->text[s1] == L' ' || ln->text[s1] == L'\t')) s1++;
+			if (eq_pos > s1 && eq_pos - s1 < 500) {
+				wchar_t wsub[512]; int slen = eq_pos - s1;
+				wmemcpy(wsub, ln->text + s1, (size_t)slen); wsub[slen] = L'\0';
+				wcstombs(line_expr, wsub, sizeof(line_expr) - 1);
+				rep_start = eq_pos + 1;
+				while (rep_start < ln->len && (ln->text[rep_start] == L' ' || ln->text[rep_start] == L'\t')) rep_start++;
+				rep_end = ln->len;
+			}
+		} else {
+			int start_x = 0;
+			for (int i = end_x - 1; i >= 0; i--) {
+				wchar_t ch = ln->text[i];
+				if (ch == L'=' || ch == L':' || ch == L';' || ch == L',') { start_x = i + 1; break; }
+			}
+			while (start_x < end_x && (ln->text[start_x] == L' ' || ln->text[start_x] == L'\t')) start_x++;
+			if (end_x > start_x && end_x - start_x < 500) {
+				wchar_t wsub[512]; int slen = end_x - start_x;
+				wmemcpy(wsub, ln->text + start_x, (size_t)slen); wsub[slen] = L'\0';
+				wcstombs(line_expr, wsub, sizeof(line_expr) - 1);
+				rep_start = start_x;
+				rep_end = end_x;
+			}
+		}
+	}
+	const char *init_e = had_sel ? sel : line_expr;
+	char out[128] = "";
+	int ok = 0;
+	if (interactive) {
+		curs_set(0);
+		g_macro_in_modal = 1;
+		ok = ui_calc_dialog(init_e, "Editor: Ctrl+J / Shift+Enter replaces selection", out, sizeof(out));
+		g_macro_in_modal = 0;
+	} else if (init_e && init_e[0]) {
+		CalcContext *ctx = calc_global_ctx();
+		double val = 0.0; char err[128] = "";
+		if (calc_eval(ctx, init_e, &val, err, sizeof(err))) {
+			calc_format_number(val, out, sizeof(out));
+			ok = 1;
+		} else ui_set_status_toast(err, 3, 17);
+	}
+	if (ok && out[0]) {
+		ed_push_undo(ed);
+		if (had_sel) ed_delete_selection(ed);
+		else if (!had_sel && rep_start >= 0 && rep_end >= rep_start && ed->cur_y >= 0 && ed->cur_y < ed->line_count) {
+			ed->cur_x = rep_end;
+			while (ed->cur_x > rep_start) ed_backspace(ed);
+		}
+		wchar_t wout[128] = {0}; mbstowcs(wout, out, 127);
+		int saved_ind = ed->auto_indent; ed->auto_indent = 0;
+		for (int i = 0; wout[i]; i++) ed_insert_char(ed, wout[i]);
+		ed->auto_indent = saved_ind;
+	}
+	free(sel);
+}
+
 void ui_edit_file(const char *filepath) {
 	ui_edit_file_at(filepath, 1, 1);
 }
@@ -3010,6 +3111,10 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 			ed_move_lines(&ed, -1);
 		} else if (ev.action == ACT_MOVE_LINES_DOWN) {
 			ed_move_lines(&ed, 1);
+		} else if (ev.action == ACT_CTRL_ALT_C) {
+			ed_calc_action(&ed, 1);
+		} else if (ev.action == ACT_CTRL_ALT_EQ) {
+			ed_calc_action(&ed, 0);
 		} else if (ev.action == ACT_CTRL_SHIFT_D) {
 			ed_duplicate_line_or_sel(&ed);
 		} else if (ev.action == ACT_ENTER) {

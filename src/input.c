@@ -165,6 +165,8 @@ static KeyAction map_modified_code(int code, int mod) {
 		return ACT_F4;
 	}
 	if (has_alt && has_ctrl) {
+		if (code == 'c' || code == 'C' || code == 1089 || code == 1057) return ACT_CTRL_ALT_C;
+		if (code == '=' || code == '+') return ACT_CTRL_ALT_EQ;
 		if (code == 'e' || code == 'E') return ACT_CTRL_ALT_E;
 		if (code == 'n' || code == 'N') return ACT_CTRL_ALT_N;
 		if (code == 'r' || code == 'R' || code == 1082 || code == 1050) return ACT_CTRL_ALT_R;
@@ -520,7 +522,8 @@ static InputEvent input_read_impl(void) {
 				ev.action = parse_csi(seq); if (ev.action == ACT_ALT_CHAR || ev.action == ACT_CTRL_CHAR || ev.action == ACT_CHAR) ev.ch = g_mod_ch;
 				return ev;
 			}
-		} else if (b2 == 5) { ev.action = ACT_CTRL_ALT_E; return ev; }
+		} else if (b2 == 3) { ev.action = ACT_CTRL_ALT_C; return ev; }
+		else if (b2 == 5) { ev.action = ACT_CTRL_ALT_E; return ev; }
 		else if (b2 == 14) { ev.action = ACT_CTRL_ALT_N; return ev; }
 		else if (b2 == 127 || b2 == 8) { ev.action = ACT_ALT_BACKSPACE; return ev; }
 			if (b2 == 'O') {

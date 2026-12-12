@@ -16,6 +16,7 @@
 #include "sudo_helper.h"
 #include "exec.h"
 #include "table_view.h"
+#include "calc.h"
 
 typedef struct {
 	char **cells;
@@ -665,6 +666,22 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	ui_draw_status_toast(w);
 }
 
+static void tbl_load_row_vars(const TableState *ts, CalcContext *ctx) {
+	ctx->col_count = 0;
+	if (!ts || ts->cur_row < 0 || ts->cur_row >= ts->row_count) return;
+	int cc = ts->rows[ts->cur_row].col_count;
+	if (cc > CALC_MAX_COLS) cc = CALC_MAX_COLS;
+	for (int c = 0; c < cc; c++) {
+		const char *v = ts->rows[ts->cur_row].cells[c] ? ts->rows[ts->cur_row].cells[c] : "";
+		char nb[128]; snprintf(nb, sizeof(nb), "%s", v);
+		for (char *p = nb; *p; p++) if (*p == ',') *p = '.';
+		char *ep = NULL;
+		double dv = strtod(nb, &ep);
+		ctx->col_vals[c] = (ep && ep != nb) ? dv : 0.0;
+	}
+	ctx->col_count = cc;
+}
+
 void ui_table_file(const char *filepath) {
 	TableState ts; memset(&ts, 0, sizeof(ts)); ts.has_header = 1; ts.sort_col = -1;
 	if (!tbl_load_file(&ts, filepath, 0, 0)) { ui_message("Error", "Cannot open table file"); return; }
@@ -872,6 +889,29 @@ void ui_table_file(const char *filepath) {
 			ts.rows[ins].orig_idx = ts.row_count; ts.rows[ins].cells = calloc((size_t)ts.max_cols, sizeof(char *));
 			for (int k = 0; k < ts.max_cols; k++) ts.rows[ins].cells[k] = strdup("");
 			ts.row_count++; ts.cur_row = ins; ts.modified = 1;
+		} else if (ev.action == ACT_CTRL_ALT_C) {
+			CalcContext *ctx = calc_global_ctx();
+			tbl_load_row_vars(&ts, ctx);
+			char hint[128], out[128] = "";
+			snprintf(hint, sizeof(hint), "Table [R%d:C%d]: vars c1..c%d, ans | Ctrl+J: Write cell", ts.cur_row + 1, ts.cur_col + 1, ctx->col_count);
+			if (ui_calc_dialog(tbl_get_cell(&ts, ts.cur_row, ts.cur_col), hint, out, sizeof(out)) && out[0]) {
+				tbl_push_undo(&ts);
+				tbl_set_cell(&ts, ts.cur_row, ts.cur_col, out);
+			}
+		} else if (ev.action == ACT_CTRL_ALT_EQ) {
+			const char *expr = tbl_get_cell(&ts, ts.cur_row, ts.cur_col);
+			if (expr && expr[0]) {
+				CalcContext *ctx = calc_global_ctx();
+				tbl_load_row_vars(&ts, ctx);
+				double val = 0.0; char err[128] = "";
+				if (calc_eval(ctx, expr, &val, err, sizeof(err))) {
+					char out[128]; calc_format_number(val, out, sizeof(out));
+					tbl_push_undo(&ts);
+					tbl_set_cell(&ts, ts.cur_row, ts.cur_col, out);
+				} else {
+					ui_set_status_toast(err, 3, 17);
+				}
+			}
 		} else if (ev.action == ACT_F12 || ev.action == ACT_CTRL_I) {
 			tbl_show_col_stats(&ts);
 		} else if (ev.action == ACT_CTRL_C) {
