@@ -2379,6 +2379,7 @@ int ui_input_narrow(const char *title, const char *prompt, char *buf, int max_le
 	return ui_input_ex(title, prompt, buf, max_len, 36);
 }
 
+
 static void get_user_menu_path(char *out, size_t out_size);
 
 static void get_copy_hist_path(char *out, size_t sz) {
@@ -2852,7 +2853,7 @@ void ui_help(void) {
 		"                       Delete in F3: F8 / Del (Trash), Shift+F8 (Permanent)",
 		"  F4                 Built-in TUI Editor (F1 help; Shift+F5 Tabs/Spaces; Ctrl+. macros)",
 		"  Shift+F4           Create new file in Editor (Down / [v]: history & dir files)",
-		"  Alt+Shift+F4       Open file in CSV/TSV Table Editor (F5 Delim, F6 Sort, F9 CodePg)",
+		"  Alt+Shift+F4       Open CSV/TSV Table Editor (F1 Table Help, Enter Edit, F6 Sort)",
 		"  F5 / F6            Copy / Move or rename (masks test.*, *.bak & progress bar)",
 		"  Shift+F5 / F6      Copy / Rename in-place (Down / [v]: subdirs & history)",
 		"  Alt+F6             Make symbolic (ln -s) or hard (ln) link",
@@ -2963,6 +2964,37 @@ void ui_editor_help(void) {
 	};
 	ui_show_help_lines("Built-in Editor Help (F1)", lines, (int)(sizeof(lines) / sizeof(lines[0])));
 }
+
+void ui_table_help(void) {
+	const char *lines[] = {
+		"=== 1. NAVIGATION & SELECTION ===",
+		"  Arrows             Move active cell up / down / left / right",
+		"  Tab / Shift+Tab    Move to next / previous column",
+		"  Home / End         Jump to first / last column in current row",
+		"  Ctrl+Home / End    Jump to first / last row of table",
+		"  PageUp / PageDown  Scroll one page up / down",
+		"  Mouse Wheel        Scroll rows up / down",
+		"  Bottom F1..F12 Bar Click any button to run its action",
+		"",
+		"=== 2. EDITING & ROWS ===",
+		"  Enter              Edit current cell value (auto-quotes delimiters)",
+		"  F11 / Insert       Insert new empty row below current row",
+		"  F8                 Delete current row",
+		"  F2                 Save table to file (preserves delimiter, encoding & sudo)",
+		"",
+		"=== 3. VIEW, SORTING, SEARCH & ENCODING ===",
+		"  F3                 Toggle pinned top header row (Header / NoHdr)",
+		"  F4                 Switch to built-in Text Editor for current file",
+		"  F5                 Select CSV/TSV delimiter (, ; TAB |) and re-parse",
+		"  F6                 Sort rows by current column (numeric or text, asc/desc)",
+		"  F7                 Search text across table cells",
+		"  F9                 Select / convert file code page (UTF-8, CP1251, CP866, etc.)",
+		"  F1                 Open this Table Editor Help",
+		"  Esc / F10 / Ctrl+Q Exit Table Editor (prompts if unsaved)"
+	};
+	ui_show_help_lines("Table Editor Help (F1)", lines, (int)(sizeof(lines) / sizeof(lines[0])));
+}
+
 
 static void get_user_menu_path(char *out, size_t out_size) {
 	const char *cfg = getenv("XDG_CONFIG_HOME");

@@ -39,6 +39,7 @@ int ui_replace_prompt(const char *search_str, const char *replace_str, int avoid
 int ui_overwrite_prompt(const char *filename, off_t src_size, time_t src_mtime, off_t dst_size, time_t dst_mtime);
 void ui_help(void);
 void ui_editor_help(void);
+void ui_table_help(void);
 void ui_user_menu(void);
 void ui_plugins_menu(const char *context, const char *filepath, int line, int col, const char *sel_text);
 int ui_try_file_assoc(const char *filename, int key_mode);

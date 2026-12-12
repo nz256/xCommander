@@ -281,26 +281,45 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	if (w > rlen + 4) mvprintw(0, 1, "%s%.*s", ts->modified ? "*" : "", w - rlen - 3, bn);
 	if (w > rlen) mvprintw(0, w - rlen, "%s", rinfo);
 
-	int row_num_w = 6, y = 1, max_y = h - 2;
+	const char *cur_val = tbl_get_cell(ts, ts->cur_row, ts->cur_col);
+	int cur_cw = (ts->cur_col >= 0 && ts->cur_col < ts->max_cols) ? ts->col_widths[ts->cur_col] : 10;
+	int need_preview = (utf8_cols(cur_val) > cur_cw - 2 || strchr(cur_val, 10) != NULL);
+	int row_num_w = 6, y = 1, max_y = h - (need_preview ? 2 : 1);
 	if (ts->has_header && ts->row_count > 0 && y < max_y) {
-		attrset(COLOR_PAIR(7) | A_BOLD); mvhline(y, 0, 32, w); mvprintw(y, 0, "  #  |");
+		attrset(COLOR_PAIR(7) | A_BOLD); mvhline(y, 0, 32, w); mvprintw(y, 0, "  #  ");
+		if (w >= row_num_w) mvaddch(y, row_num_w - 1, ACS_VLINE);
 		int x = row_num_w;
 		for (int c = ts->left_col; c < ts->max_cols && x < w; c++) {
 			int cw = ts->col_widths[c];
 			int is_c = (ts->cur_row == 0 && ts->cur_col == c);
 			attrset(is_c ? (COLOR_PAIR(86) | A_BOLD) : (COLOR_PAIR(7) | A_BOLD));
+			if (is_c) mvhline(y, x, 32, (x + cw - 1 < w) ? (cw - 1) : (w - x));
 			tbl_print_cell(y, x + 1, (x + cw - 1 < w ? cw - 2 : w - x - 1), tbl_get_cell(ts, 0, c));
 			attrset(COLOR_PAIR(7) | A_BOLD);
-			if (x + cw - 1 < w) mvaddch(y, x + cw - 1, 124);
+			if (x + cw - 1 < w) mvaddch(y, x + cw - 1, ACS_VLINE);
 			x += cw;
 		}
 		y++;
+		if (y < max_y) {
+			attrset(COLOR_PAIR(1));
+			mvhline(y, 0, ACS_HLINE, w);
+			if (w >= row_num_w) mvaddch(y, row_num_w - 1, ACS_PLUS);
+			x = row_num_w;
+			for (int c = ts->left_col; c < ts->max_cols && x < w; c++) {
+				int cw = ts->col_widths[c];
+				if (x + cw - 1 < w) mvaddch(y, x + cw - 1, ACS_PLUS);
+				x += cw;
+			}
+			y++;
+		}
 	}
 	int start_r = ts->top_row;
 	if (ts->has_header && start_r == 0) start_r = 1;
 	for (int r = start_r; r < ts->row_count && y < max_y; r++, y++) {
 		attrset(COLOR_PAIR(1)); mvhline(y, 0, 32, w);
-		attrset(COLOR_PAIR(7)); mvprintw(y, 0, "%4d |", r + 1);
+		attrset(COLOR_PAIR(7)); mvprintw(y, 0, "%4d ", r + 1);
+		attrset(COLOR_PAIR(1));
+		if (w >= row_num_w) mvaddch(y, row_num_w - 1, ACS_VLINE);
 		int x = row_num_w;
 		for (int c = ts->left_col; c < ts->max_cols && x < w; c++) {
 			int cw = ts->col_widths[c];
@@ -309,16 +328,18 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 			if (is_c) mvhline(y, x, 32, (x + cw - 1 < w) ? (cw - 1) : (w - x));
 			tbl_print_cell(y, x + 1, (x + cw - 1 < w ? cw - 2 : w - x - 1), tbl_get_cell(ts, r, c));
 			attrset(COLOR_PAIR(1));
-			if (x + cw - 1 < w) mvaddch(y, x + cw - 1, 124);
+			if (x + cw - 1 < w) mvaddch(y, x + cw - 1, ACS_VLINE);
 			x += cw;
 		}
 	}
 	attrset(COLOR_PAIR(1));
 	while (y < max_y) mvhline(y++, 0, 32, w);
-	attrset(COLOR_PAIR(2)); mvhline(h - 2, 0, 32, w);
-	char preview[1024];
-	snprintf(preview, sizeof(preview), " [R%d:C%d] %s", ts->cur_row + 1, ts->cur_col + 1, tbl_get_cell(ts, ts->cur_row, ts->cur_col));
-	tbl_print_cell(h - 2, 0, w - 1, preview);
+	if (need_preview) {
+		attrset(COLOR_PAIR(2)); mvhline(h - 2, 0, 32, w);
+		char preview[1024];
+		snprintf(preview, sizeof(preview), " [R%d:C%d] %s", ts->cur_row + 1, ts->cur_col + 1, cur_val);
+		tbl_print_cell(h - 2, 0, w - 1, preview);
+	}
 
 	const char *labels[12] = { "Help", "Save", ts->has_header ? "NoHdr" : "Header", "TextEd", "Delim", "Sort", "Search", "DelRow", "CodePg", "Quit", "InsRow", "" };
 	if (g_mod_ctrl || g_mod_alt || g_mod_shift) {
@@ -342,7 +363,10 @@ void ui_table_file(const char *filepath) {
 	int open_text_ed = 0; curs_set(0);
 	while (1) {
 		int h, w; getmaxyx(stdscr, h, w);
-		int vis_rows = h - 3 - (ts.has_header ? 1 : 0); if (vis_rows < 1) vis_rows = 1;
+		const char *cv = tbl_get_cell(&ts, ts.cur_row, ts.cur_col);
+		int ccw = (ts.cur_col >= 0 && ts.cur_col < ts.max_cols) ? ts.col_widths[ts.cur_col] : 10;
+		int has_prev = (utf8_cols(cv) > ccw - 2 || strchr(cv, 10) != NULL);
+		int vis_rows = h - (has_prev ? 3 : 2) - (ts.has_header ? 2 : 0); if (vis_rows < 1) vis_rows = 1;
 		if (ts.cur_row < 0) ts.cur_row = 0;
 		if (ts.cur_row >= ts.row_count) ts.cur_row = ts.row_count - 1;
 		if (ts.cur_col < 0) ts.cur_col = 0;
@@ -370,7 +394,7 @@ void ui_table_file(const char *filepath) {
 		}
 		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard unsaved table changes?")) continue; break; }
 		if (ev.action == ACT_F4) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard table changes and open in Text Editor?")) continue; open_text_ed = 1; break; }
-		if (ev.action == ACT_F1) ui_help();
+		if (ev.action == ACT_F1) ui_table_help();
 		else if (ev.action == ACT_F2) tbl_save_file(&ts);
 		else if (ev.action == ACT_F3) ts.has_header = !ts.has_header;
 		else if (ev.action == ACT_F5) {
