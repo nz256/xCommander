@@ -66,6 +66,6 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `Ctrl+F` / `Esc` | — | Filter rows by substring (case-insensitive across all columns; shows `[Filter:query N/Total]`) / Clear active filter |
 | `F9` | `CodePg` | Select or convert file code page |
 | `F12` / `Ctrl+I` | `Stats` | Show column statistics popup (`Total rows`, `Non-empty`, `Unique`, `Numeric count`, `Sum`, `Average`, `Min`, `Max`) |
-| `Ctrl+Alt+C` / `Ctrl+Alt+=` | — | Open ALG/RPN Calculator (`c0` = row `#`, `c1..c64` = columns; `Ctrl+J` writes to cell) / Evaluate active cell formula in place ([docs/CALC.md](CALC.md)) |
+| `Ctrl+Alt+C` / `Ctrl+Alt+=` | — | Open ALG/RPN Calculator (`c0`/`s0` = row `#`, `c1..c64` numeric, `s1..s64` text columns; `Ctrl+J` writes to cell) / Evaluate active cell formula in place ([docs/CALC.md](CALC.md)) |
 | `Alt+=` | — | Batch formula menu: fill current formula down or evaluate all formulas in column |
 | `F10` / `Esc` | `Quit` | Exit Table Editor (prompts if modified) |

@@ -28,5 +28,19 @@ Press **`Tab`** or **`F2`** inside the calculator dialog to toggle between **`AL
 
 * **Panels (`Ctrl+Alt+C` / `= expr`)**: `size` automatically equals the total byte size of marked items (or the item under cursor). Press `Ctrl+J` / `Shift+Enter` (`Insert`) to insert the result into the command line.
 * **Viewer (`F3` -> `Ctrl+Alt+C`)**: `size` equals file size; in **Hex** mode `off` equals the current byte offset, and pressing `Ctrl+J` (`Insert`) jumps directly to the calculated byte offset.
-* **Built-in Editor (`F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=`)**: Evaluates the selection or expression before cursor (`Ctrl+J` replaces selection with result). Both `Ctrl+Alt+C` and `Ctrl+Alt+=` are recorded and replayed inside **keyboard macros (`Ctrl+.` / `Ctrl+M` -> `Run All`)**.
-* **Table Editor (`Alt+Shift+F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=` / `Alt+=`)**: `c0` holds the current row number (`#`), and `c1..c64` hold the numeric values of columns `1..64` in the current row; `Ctrl+J` or `Ctrl+Alt+=` writes the result to the active cell, while `Alt+=` fills a formula down or evaluates all formulas in the column (with `Ctrl+Z` Undo support).
+* **Built-in Editor (`F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=`)**: Variable `sel` (or `s0`) holds the currently selected text; evaluates numeric or string formulas (`Ctrl+J` replaces selection with result). Both `Ctrl+Alt+C` and `Ctrl+Alt+=` are recorded and replayed inside **keyboard macros (`Ctrl+.` / `Ctrl+M` -> `Run All`)**.
+* **Table Editor (`Alt+Shift+F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=` / `Alt+=`)**: `c0`/`s0` hold the current row number (`#`), `c1..c64` hold numeric values, and `s1..s64` hold string values of columns `1..64`; `Ctrl+J` or `Ctrl+Alt+=` writes the result to the active cell, while `Alt+=` fills a formula down or evaluates all formulas in the column (with `Ctrl+Z` Undo support).
+
+---
+
+## 4. UTF-8 String Expressions & Functions
+
+Expressions using double-quoted literals (`"..."`), string variables (`s0..s64`, `sel`), or string functions are evaluated automatically with full UTF-8 support:
+
+| Category | Functions & Examples |
+| :--- | :--- |
+| **Concatenation & Padding** | `s1 + " " + s2`, `"ID-" + pad(c0 - 1, 4)` -> `"ID-0001"`, `rep("-", 10)` |
+| **Case & Whitespace** | `upper(s1)`, `lower(s1)`, `title(s1)` (capitalizes first char), `trim(s1)` |
+| **Slicing (1-based `mid`)** | `left(s1, 3)`, `right(s1, 4)`, `mid(s1, 2, 5)` |
+| **Replace, Split & Unicode** | `replace(s1, "old", "new")`, `split(s1, ":", 2)`, `chr(1040)` -> `"А"` |
+| **Numeric String Metrics** | `len(s1)` (UTF-8 char count), `words(s1)`, `find(s1, "sub")` (1-based or `0`), `ord("А")` |

@@ -2996,9 +2996,17 @@ void ui_calc_help(void) {
 		"  ans / x / y        Last answer / RPN stack levels X and Y",
 		"  size               Selected items (or cursor file) byte size in Panels / Viewer",
 		"  off                Current byte offset in Hex Viewer (Ctrl+J jumps to result)",
-		"  c0 / c1..c64       Current row number (#) / Column 1..64 values in Table Editor",
+		"  c0 / c1..c64       Numeric row number (#) / Column 1..64 values in Table Editor",
+		"  s0 / s1..s64 / sel Text row # / Column 1..64 strings in Table / Selection in Editor",
 		"  = <expr>           Type =expr in panel/terminal cmdline for instant eval + copy",
-		"  Ctrl+Alt+=         Instant inline eval in F4 Editor (incl. macros) & Table cells"
+		"  Ctrl+Alt+= / Alt+= Instant inline eval (Editor/Table) / Batch fill/eval column",
+		"",
+		"=== 5. STRING EXPRESSIONS & FUNCTIONS (UTF-8) ===",
+		"  Concatenation      s1 + \" \" + s2, \"ID-\" + pad(c0 - 1, 4)",
+		"  Case & Trim        upper(s)  lower(s)  title(s)  trim(s)",
+		"  Slice & Repeat     left(s,n)  right(s,n)  mid(s,pos,len)  rep(s,n)  pad(n,w)",
+		"  Replace & Split    replace(s,old,new)  split(s,delim,idx)  chr(code)",
+		"  String Metrics     len(s)  words(s)  find(s,sub)  ord(s)  (return numbers)"
 	};
 	ui_show_help_lines("Calculator Help (F1)", lines, (int)(sizeof(lines) / sizeof(lines[0])));
 }
@@ -3025,7 +3033,7 @@ void ui_table_help(void) {
 		"  Alt+Left / Right   Decrease / increase current column width",
 		"  Ctrl+C / Ctrl+V    Copy current cell / Paste into current cell",
 		"  Ctrl+Z / Ctrl+R    Undo / Redo last table action (up to 128 steps)",
-		"  Ctrl+Alt+C / =     Calculator dialog / Instant cell eval (c0=row#, c1..cN, ans)",
+		"  Ctrl+Alt+C / =     Calculator dialog / Instant cell eval (c0..cN, s0..sN, ans)",
 		"  Alt+=              Batch formula: Fill down or Evaluate column formulas",
 		"  F12 / Ctrl+I       Column statistics (Sum, Avg, Min, Max, Unique count)",
 		"  F2                 Save table to file (preserves delimiter, encoding & sudo)",

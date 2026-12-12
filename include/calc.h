@@ -16,11 +16,16 @@ typedef struct {
 	double var_row;
 	double col_vals[CALC_MAX_COLS];
 	int col_count;
+	char var_sel[1024];
+	char str_cols[CALC_MAX_COLS][256];
 } CalcContext;
 
 void calc_ctx_init(CalcContext *ctx);
 CalcContext *calc_global_ctx(void);
 int calc_eval(CalcContext *ctx, const char *expr, double *out_val, char *err, size_t err_sz);
+int calc_eval_str(CalcContext *ctx, const char *expr, char *out_str, size_t out_sz, char *err, size_t err_sz);
+int calc_eval_any(CalcContext *ctx, const char *expr, char *out_str, size_t out_sz, int *out_is_str, char *err, size_t err_sz);
+int calc_str_arg(const CalcContext *ctx, const char **pp, char *out, size_t out_sz);
 void calc_format_number(double val, char *out, size_t out_sz);
 void calc_format_all(double val, char *dec_out, size_t dec_sz, char *hex_out, size_t hex_sz, char *bin_out, size_t bin_sz, char *size_out, size_t size_sz);
 

@@ -2294,21 +2294,20 @@ static void ed_calc_action(EditorState *ed, int interactive) {
 			}
 		}
 	}
+	CalcContext *ctx = calc_global_ctx();
+	snprintf(ctx->var_sel, sizeof(ctx->var_sel), "%s", had_sel && sel ? sel : "");
 	const char *init_e = had_sel ? sel : line_expr;
-	char out[128] = "";
+	char out[1024] = "";
 	int ok = 0;
 	if (interactive) {
 		curs_set(0);
 		g_macro_in_modal = 1;
-		ok = ui_calc_dialog(init_e, "Editor: Ctrl+J / Shift+Enter replaces selection", out, sizeof(out));
+		ok = ui_calc_dialog(init_e, "Editor: vars sel/s0, ans | Ctrl+J: Replace", out, sizeof(out));
 		g_macro_in_modal = 0;
 	} else if (init_e && init_e[0]) {
-		CalcContext *ctx = calc_global_ctx();
-		double val = 0.0; char err[128] = "";
-		if (calc_eval(ctx, init_e, &val, err, sizeof(err))) {
-			calc_format_number(val, out, sizeof(out));
-			ok = 1;
-		} else ui_set_status_toast(err, 3, 17);
+		char err[128] = ""; int istr = 0;
+		if (calc_eval_any(ctx, init_e, out, sizeof(out), &istr, err, sizeof(err))) ok = 1;
+		else ui_set_status_toast(err, 3, 17);
 	}
 	if (ok && out[0]) {
 		ed_push_undo(ed);
@@ -2317,7 +2316,7 @@ static void ed_calc_action(EditorState *ed, int interactive) {
 			ed->cur_x = rep_end;
 			while (ed->cur_x > rep_start) ed_backspace(ed);
 		}
-		wchar_t wout[128] = {0}; mbstowcs(wout, out, 127);
+		wchar_t wout[1024] = {0}; mbstowcs(wout, out, 1023);
 		int saved_ind = ed->auto_indent; ed->auto_indent = 0;
 		for (int i = 0; wout[i]; i++) ed_insert_char(ed, wout[i]);
 		ed->auto_indent = saved_ind;

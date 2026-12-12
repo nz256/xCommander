@@ -113,6 +113,50 @@ typedef struct { const char *p; const CalcContext *ctx; char err[128]; } AlgPars
 static double alg_expr(AlgParser *ap);
 static void alg_skip(AlgParser *ap) { while (*ap->p == ' ' || *ap->p == '\t' || *ap->p == '\r' || *ap->p == '\n') ap->p++; }
 
+static int calc_utf8_len(const char *s) {
+	int n = 0;
+	for (const unsigned char *p = (const unsigned char *)s; *p; p++) if ((*p & 0xC0) != 0x80) n++;
+	return n;
+}
+
+static int calc_eval_str_num_func(const char *id, AlgParser *ap, double *out) {
+	if (!strcasecmp(id, "len") || !strcasecmp(id, "words") || !strcasecmp(id, "ord")) {
+		char s1[1024] = "";
+		if (!calc_str_arg(ap->ctx, &ap->p, s1, sizeof(s1))) return 0;
+		alg_skip(ap);
+		if (*ap->p == ')') ap->p++; else if (!ap->err[0]) snprintf(ap->err, sizeof(ap->err), "Missing ')' after %s", id);
+		if (!strcasecmp(id, "len")) *out = (double)calc_utf8_len(s1);
+		else if (!strcasecmp(id, "words")) {
+			int w = 0, in_w = 0;
+			for (const char *p = s1; *p; p++) {
+				if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') in_w = 0;
+				else if (!in_w) { in_w = 1; w++; }
+			}
+			*out = (double)w;
+		} else {
+			wchar_t wc = 0;
+			*out = (s1[0] && mbtowc(&wc, s1, strlen(s1)) > 0) ? (double)wc : 0.0;
+		}
+		return 1;
+	}
+	if (!strcasecmp(id, "find")) {
+		char s1[1024] = "", s2[512] = "";
+		if (!calc_str_arg(ap->ctx, &ap->p, s1, sizeof(s1))) return 0;
+		alg_skip(ap);
+		if (*ap->p == ',') ap->p++;
+		if (!calc_str_arg(ap->ctx, &ap->p, s2, sizeof(s2))) return 0;
+		alg_skip(ap);
+		if (*ap->p == ')') ap->p++; else if (!ap->err[0]) snprintf(ap->err, sizeof(ap->err), "Missing ')' after find");
+		const char *f = s2[0] ? strstr(s1, s2) : NULL;
+		if (!f) { *out = 0.0; return 1; }
+		int pos = 1;
+		for (const char *p = s1; p < f; p++) if (((unsigned char)*p & 0xC0) != 0x80) pos++;
+		*out = (double)pos;
+		return 1;
+	}
+	return 0;
+}
+
 static double alg_primary(AlgParser *ap) {
 	alg_skip(ap);
 	if (*ap->p == '(') {
@@ -125,7 +169,10 @@ static double alg_primary(AlgParser *ap) {
 		while ((isalnum((unsigned char)*ap->p) || *ap->p == '_') && n < 63) id[n++] = *ap->p++;
 		id[n] = 0; alg_skip(ap);
 		if (*ap->p == '(') {
-			ap->p++; double a = alg_expr(ap); alg_skip(ap);
+			ap->p++;
+			double snum = 0.0;
+			if (calc_eval_str_num_func(id, ap, &snum)) return snum;
+			double a = alg_expr(ap); alg_skip(ap);
 			if (*ap->p == ',') {
 				ap->p++; double b = alg_expr(ap); alg_skip(ap);
 				if (*ap->p == ')') ap->p++;
@@ -345,6 +392,25 @@ static void calc_draw_box(int y, int x, int h, int w, const char *title, int rpn
 	}
 }
 
+int calc_eval_any(CalcContext *ctx, const char *expr, char *out_str, size_t out_sz, int *out_is_str, char *err, size_t err_sz) {
+	if (out_is_str) *out_is_str = 0;
+	double v = 0.0;
+	char e1[128] = "";
+	if (calc_eval(ctx, expr, &v, e1, sizeof(e1))) {
+		if (out_str && out_sz > 0) calc_format_number(v, out_str, out_sz);
+		if (err && err_sz > 0) err[0] = 0;
+		return 1;
+	}
+	char e2[128] = "";
+	if (calc_eval_str(ctx, expr, out_str, out_sz, e2, sizeof(e2))) {
+		if (out_is_str) *out_is_str = 1;
+		if (err && err_sz > 0) err[0] = 0;
+		return 1;
+	}
+	if (err && err_sz > 0) snprintf(err, err_sz, "%s", e1[0] ? e1 : e2);
+	return 0;
+}
+
 int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str, size_t out_sz) {
 	CalcContext *ctx = calc_global_ctx();
 	wchar_t wbuf[512] = {0};
@@ -364,11 +430,13 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 		int x = (tw - w) / 2, y = (th - h) / 2;
 
 		CalcContext view_ctx = *ctx;
-		char expr_now[1024] = "";
+		char expr_now[1024] = "", str_res[1024] = "";
+		int is_str_res = 0;
 		if (tf.len > 0) wcstombs(expr_now, wbuf, sizeof(expr_now) - 1);
 		if (expr_now[0]) {
 			double pv = 0.0; char perr[128] = "";
 			if (calc_eval(&view_ctx, expr_now, &pv, perr, sizeof(perr))) { cur_val = pv; err_msg[0] = 0; }
+			else if (calc_eval_str(&view_ctx, expr_now, str_res, sizeof(str_res), NULL, 0)) { is_str_res = 1; err_msg[0] = 0; }
 			else snprintf(err_msg, sizeof(err_msg), "%s", perr);
 		} else {
 			cur_val = (ctx->rpn_mode && ctx->stack_len > 0) ? ctx->stack[0] : ctx->ans;
@@ -409,6 +477,13 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 		if (err_msg[0]) {
 			attrset(COLOR_PAIR(17) | A_BOLD);
 			mvprintw(ry++, x + 2, " Err: %-*.*s ", w - 10, w - 10, err_msg);
+		} else if (is_str_res) {
+			attrset(COLOR_PAIR(5) | A_BOLD);
+			mvprintw(ry++, x + 2, " STR : %-*.*s", w - 10, w - 10, str_res);
+			attrset(COLOR_PAIR(5));
+			mvprintw(ry++, x + 2, " LEN : %d chars (%zu bytes)", (int)mbstowcs(NULL, str_res, 0), strlen(str_res));
+			mvprintw(ry++, x + 2, " Hint: upper, lower, title, trim, left, right, mid, pad");
+			mvprintw(ry++, x + 2, "       replace, split, rep, chr, len, words, find, ord");
 		} else {
 			attrset(COLOR_PAIR(5) | A_BOLD);
 			mvprintw(ry++, x + 2, " DEC : %-*.*s", w - 10, w - 10, s_dec);
@@ -430,7 +505,7 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 		if (ev.action == ACT_F1) { ui_calc_help(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F10) break;
 		if (ev.action == ACT_TAB || ev.action == ACT_F2) { ctx->rpn_mode = !ctx->rpn_mode; err_msg[0] = 0; continue; }
-		if (ev.action == ACT_CTRL_C) { clipboard_copy(s_dec); ui_set_status_toast("Copied DEC to clipboard", 2, 12); continue; }
+		if (ev.action == ACT_CTRL_C) { clipboard_copy(is_str_res ? str_res : s_dec); ui_set_status_toast(is_str_res ? "Copied STR to clipboard" : "Copied DEC to clipboard", 2, 12); continue; }
 		if (ev.action == ACT_CTRL_H) { clipboard_copy(s_hex); ui_set_status_toast("Copied HEX to clipboard", 2, 12); continue; }
 		if (ev.action == ACT_MOUSE_LEFT) {
 			int hit = ui_btns_hit_test(&br, ev.mouse_y, ev.mouse_x);
@@ -444,11 +519,12 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 			expr_now[0] = 0;
 			if (tf.len > 0) wcstombs(expr_now, wbuf, sizeof(expr_now) - 1);
 			if (expr_now[0]) {
-				double v = 0.0; char e2[128] = "";
-				if (!calc_eval(ctx, expr_now, &v, e2, sizeof(e2))) { snprintf(err_msg, sizeof(err_msg), "%s", e2); continue; }
-				cur_val = v;
+				char res_any[1024] = "", e2[128] = ""; int istr = 0;
+				if (!calc_eval_any(ctx, expr_now, res_any, sizeof(res_any), &istr, e2, sizeof(e2))) { snprintf(err_msg, sizeof(err_msg), "%s", e2); continue; }
+				if (out_str && out_sz > 0) snprintf(out_str, out_sz, "%s", res_any);
+			} else if (out_str && out_sz > 0) {
+				calc_format_number(cur_val, out_str, out_sz);
 			}
-			if (out_str && out_sz > 0) calc_format_number(cur_val, out_str, out_sz);
 			ret = 1; break;
 		}
 		if (ev.action == ACT_ENTER && btn == 2) { clipboard_copy(s_dec); ui_set_status_toast("Copied DEC to clipboard", 2, 12); continue; }

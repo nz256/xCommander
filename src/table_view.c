@@ -669,11 +669,14 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 static void tbl_load_row_vars_at(const TableState *ts, int row, CalcContext *ctx) {
 	ctx->col_count = 0;
 	ctx->var_row = (row >= 0) ? (double)(row + 1) : 0.0;
+	if (row >= 0) snprintf(ctx->var_sel, sizeof(ctx->var_sel), "%d", row + 1);
+	else ctx->var_sel[0] = 0;
 	if (!ts || row < 0 || row >= ts->row_count) return;
 	int cc = ts->rows[row].col_count;
 	if (cc > CALC_MAX_COLS) cc = CALC_MAX_COLS;
 	for (int c = 0; c < cc; c++) {
 		const char *v = ts->rows[row].cells[c] ? ts->rows[row].cells[c] : "";
+		snprintf(ctx->str_cols[c], sizeof(ctx->str_cols[c]), "%s", v);
 		char nb[128]; snprintf(nb, sizeof(nb), "%s", v);
 		for (char *p = nb; *p; p++) if (*p == ',') *p = '.';
 		char *ep = NULL;
@@ -698,7 +701,8 @@ static int tbl_cell_looks_like_formula(const char *s) {
 	if (ep && ep != s && *ep == 0) return 0;
 	for (const char *p = s; *p; p++) {
 		if (*p == '+' || *p == '*' || *p == '/' || *p == '%' || *p == '^' || *p == '(') return 1;
-		if ((*p == 'c' || *p == 'C') && (p == s || p[-1] == ' ' || p[-1] == '\t') && p[1] >= '0' && p[1] <= '9') return 1;
+		if ((*p == 'c' || *p == 'C' || *p == 's' || *p == 'S') && (p == s || p[-1] == ' ' || p[-1] == '\t') && p[1] >= '0' && p[1] <= '9') return 1;
+		if (*p == '"' || *p == '\'') return 1;
 	}
 	return 0;
 }
@@ -725,10 +729,9 @@ static void tbl_batch_eval_column(TableState *ts) {
 		const char *expr = fill_down ? formula : tbl_get_cell(ts, r, ts->cur_col);
 		if (!fill_down && !tbl_cell_looks_like_formula(expr)) continue;
 		tbl_load_row_vars_at(ts, r, ctx);
-		double val = 0.0; char err[128] = "";
-		if (calc_eval(ctx, expr, &val, err, sizeof(err))) {
+		char out[1024] = "", err[128] = ""; int istr = 0;
+		if (calc_eval_any(ctx, expr, out, sizeof(out), &istr, err, sizeof(err))) {
 			if (!pushed) { tbl_push_undo(ts); pushed = 1; }
-			char out[128]; calc_format_number(val, out, sizeof(out));
 			tbl_set_cell(ts, r, ts->cur_col, out);
 			ok_cnt++;
 		} else if (!first_err[0]) {
@@ -954,7 +957,7 @@ void ui_table_file(const char *filepath) {
 		} else if (ev.action == ACT_CTRL_ALT_C) {
 			CalcContext *ctx = calc_global_ctx();
 			tbl_load_row_vars(&ts, ctx);
-			char hint[128], out[128] = "";
+			char hint[128], out[1024] = "";
 			snprintf(hint, sizeof(hint), "Table [R%d:C%d]: c0=row(#), c1..c%d, ans | Ctrl+J: Write", ts.cur_row + 1, ts.cur_col + 1, ctx->col_count);
 			if (ui_calc_dialog(tbl_get_cell(&ts, ts.cur_row, ts.cur_col), hint, out, sizeof(out)) && out[0]) {
 				tbl_push_undo(&ts);
@@ -967,9 +970,8 @@ void ui_table_file(const char *filepath) {
 			if (expr && expr[0]) {
 				CalcContext *ctx = calc_global_ctx();
 				tbl_load_row_vars(&ts, ctx);
-				double val = 0.0; char err[128] = "";
-				if (calc_eval(ctx, expr, &val, err, sizeof(err))) {
-					char out[128]; calc_format_number(val, out, sizeof(out));
+				char out[1024] = "", err[128] = ""; int istr = 0;
+				if (calc_eval_any(ctx, expr, out, sizeof(out), &istr, err, sizeof(err))) {
 					tbl_push_undo(&ts);
 					tbl_set_cell(&ts, ts.cur_row, ts.cur_col, out);
 				} else {
