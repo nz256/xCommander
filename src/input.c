@@ -211,6 +211,7 @@ static KeyAction map_fkey(int f_idx, int mod) {
 			case 1: return ACT_SHIFT_F1; case 2: return ACT_SHIFT_F2; case 3: return ACT_NONE;
 			case 4: return ACT_SHIFT_F4; case 5: return ACT_SHIFT_F5; case 6: return ACT_SHIFT_F6;
 			case 7: return ACT_SHIFT_F7; case 8: return ACT_SHIFT_F8;
+			case 11: return ACT_SHIFT_F11;
 			default: return ACT_NONE;
 		}
 	}
@@ -316,12 +317,14 @@ static KeyAction parse_csi(const char *seq) {
 	if (final == 'B') { if (mod == 6) return ACT_MOVE_LINES_DOWN; return (mod == 2) ? ACT_SHIFT_DOWN : ACT_DOWN; }
 	if (final == 'C') {
 		if (mod == 2) return ACT_SHIFT_RIGHT;
+		if (mod == 3) return ACT_ALT_RIGHT;
 		if (mod == 5) return ACT_CTRL_RIGHT;
 		if (mod == 6 || mod == 4) return ACT_WORD_SEL_RIGHT;
 		return ACT_RIGHT;
 	}
 	if (final == 'D') {
 		if (mod == 2) return ACT_SHIFT_LEFT;
+		if (mod == 3) return ACT_ALT_LEFT;
 		if (mod == 5) return ACT_CTRL_LEFT;
 		if (mod == 6 || mod == 4) return ACT_WORD_SEL_LEFT;
 		return ACT_LEFT;

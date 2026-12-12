@@ -32,6 +32,7 @@ typedef struct {
 	int row_cap;
 	int max_cols;
 	int *col_widths;
+	int *custom_widths;
 	int cur_row;
 	int cur_col;
 	int top_row;
@@ -77,8 +78,8 @@ static void tbl_free(TableState *ts) {
 		free(ts->rows[r].cells);
 	}
 	free(ts->rows);
-	free(ts->col_widths);
-	ts->rows = NULL; ts->col_widths = NULL;
+	free(ts->col_widths); free(ts->custom_widths);
+	ts->rows = NULL; ts->col_widths = NULL; ts->custom_widths = NULL;
 	ts->row_count = 0; ts->row_cap = 0; ts->max_cols = 0;
 }
 
@@ -98,6 +99,9 @@ static void tbl_recalc_widths(TableState *ts) {
 			if (w > 34) w = 34;
 			if (w > ts->col_widths[c]) ts->col_widths[c] = w;
 		}
+	}
+	if (ts->custom_widths) {
+		for (int c = 0; c < ts->max_cols; c++) if (ts->custom_widths[c] >= 4) ts->col_widths[c] = ts->custom_widths[c];
 	}
 }
 
@@ -176,6 +180,69 @@ static void tbl_parse_text(TableState *ts, const char *txt, size_t len) {
 		ts->row_count = 1;
 	}
 	tbl_recalc_widths(ts);
+}
+
+
+static void tbl_insert_col(TableState *ts, int at_col) {
+	if (at_col < 0) at_col = 0;
+	if (at_col > ts->max_cols) at_col = ts->max_cols;
+	for (int r = 0; r < ts->row_count; r++) {
+		int old_c = ts->rows[r].col_count;
+		int new_c = (old_c < at_col ? at_col : old_c) + 1;
+		char **nc = realloc(ts->rows[r].cells, (size_t)new_c * sizeof(char *));
+		if (!nc) continue;
+		for (int k = old_c; k < new_c; k++) nc[k] = NULL;
+		if (old_c > at_col) memmove(&nc[at_col + 1], &nc[at_col], (size_t)(old_c - at_col) * sizeof(char *));
+		for (int k = old_c; k < at_col; k++) nc[k] = strdup("");
+		nc[at_col] = strdup("");
+		ts->rows[r].cells = nc;
+		ts->rows[r].col_count = new_c;
+	}
+	if (ts->custom_widths) {
+		int *nw = realloc(ts->custom_widths, (size_t)(ts->max_cols + 1) * sizeof(int));
+		if (nw) {
+			if (ts->max_cols > at_col) memmove(&nw[at_col + 1], &nw[at_col], (size_t)(ts->max_cols - at_col) * sizeof(int));
+			nw[at_col] = 0; ts->custom_widths = nw;
+		}
+	}
+	ts->cur_col = at_col; ts->modified = 1; tbl_recalc_widths(ts);
+}
+
+static void tbl_delete_col(TableState *ts, int del_col) {
+	if (ts->max_cols <= 1 || del_col < 0 || del_col >= ts->max_cols) return;
+	for (int r = 0; r < ts->row_count; r++) {
+		int oc = ts->rows[r].col_count;
+		if (del_col < oc) {
+			free(ts->rows[r].cells[del_col]);
+			if (oc - del_col - 1 > 0) memmove(&ts->rows[r].cells[del_col], &ts->rows[r].cells[del_col + 1], (size_t)(oc - del_col - 1) * sizeof(char *));
+			ts->rows[r].col_count = oc - 1;
+		}
+	}
+	if (ts->custom_widths && ts->max_cols - del_col - 1 > 0) {
+		memmove(&ts->custom_widths[del_col], &ts->custom_widths[del_col + 1], (size_t)(ts->max_cols - del_col - 1) * sizeof(int));
+	}
+	if (ts->cur_col >= ts->max_cols - 1 && ts->cur_col > 0) ts->cur_col--;
+	ts->modified = 1; tbl_recalc_widths(ts);
+}
+
+static void tbl_swap_cols(TableState *ts, int c1, int c2) {
+	if (c1 < 0 || c2 < 0 || c1 >= ts->max_cols || c2 >= ts->max_cols || c1 == c2) return;
+	for (int r = 0; r < ts->row_count; r++) {
+		int need = (c1 > c2 ? c1 : c2) + 1;
+		if (ts->rows[r].col_count < need) {
+			char **nc = realloc(ts->rows[r].cells, (size_t)need * sizeof(char *));
+			if (!nc) continue;
+			for (int k = ts->rows[r].col_count; k < need; k++) nc[k] = strdup("");
+			ts->rows[r].cells = nc; ts->rows[r].col_count = need;
+		}
+		char *tmp = ts->rows[r].cells[c1];
+		ts->rows[r].cells[c1] = ts->rows[r].cells[c2];
+		ts->rows[r].cells[c2] = tmp;
+	}
+	if (ts->custom_widths) {
+		int tw = ts->custom_widths[c1]; ts->custom_widths[c1] = ts->custom_widths[c2]; ts->custom_widths[c2] = tw;
+	}
+	ts->cur_col = c2; ts->modified = 1; tbl_recalc_widths(ts);
 }
 
 static int tbl_load_file(TableState *ts, const char *filepath, int keep_delim, int keep_enc) {
@@ -344,6 +411,10 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	const char *labels[12] = { "Help", "Save", ts->has_header ? "NoHdr" : "Header", "TextEd", "Delim", "Sort", "Search", "DelRow", "CodePg", "Quit", "InsRow", "" };
 	if (g_mod_ctrl || g_mod_alt || g_mod_shift) {
 		for (int i = 0; i < 12; i++) labels[i] = "";
+		if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
+			labels[7] = "DelCol";
+			labels[10] = "InsCol";
+		}
 	}
 	attrset(COLOR_PAIR(6)); mvhline(h - 1, 0, 32, w);
 	int col_w = w / 12; if (col_w < 3) col_w = 3;
@@ -390,7 +461,10 @@ void ui_table_file(const char *filepath) {
 		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == h - 1) {
 			int cw = w / 12; if (cw < 3) cw = 3; int idx = ev.mouse_x / cw; if (idx > 11) idx = 11;
 			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_F5, ACT_F6, ACT_F7, ACT_F8, ACT_F9, ACT_F10, ACT_INSERT, ACT_NONE };
-			ev.action = (!g_mod_ctrl && !g_mod_alt && !g_mod_shift) ? fk[idx] : ACT_NONE;
+			if (!g_mod_ctrl && !g_mod_alt && !g_mod_shift) ev.action = fk[idx];
+			else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 7) ev.action = ACT_SHIFT_F8;
+			else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 10) ev.action = ACT_SHIFT_F11;
+			else ev.action = ACT_NONE;
 		}
 		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard unsaved table changes?")) continue; break; }
 		if (ev.action == ACT_F4) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard table changes and open in Text Editor?")) continue; open_text_ed = 1; break; }
@@ -425,6 +499,28 @@ void ui_table_file(const char *filepath) {
 			if (encoding_ui_select(ts.encoding, pe, sizeof(pe))) {
 				snprintf(ts.encoding, sizeof(ts.encoding), "%s", pe);
 				if (!ts.modified) tbl_load_file(&ts, ts.filepath, 1, 1); else ts.modified = 1;
+			}
+		} else if (ev.action == ACT_SHIFT_F11) {
+			tbl_insert_col(&ts, ts.cur_col + 1);
+		} else if (ev.action == ACT_SHIFT_F8 && ts.max_cols > 1) {
+			char cmsg[128];
+			snprintf(cmsg, sizeof(cmsg), "Delete column #%d (\"%.40s\")?", ts.cur_col + 1, tbl_get_cell(&ts, 0, ts.cur_col));
+			if (ui_confirm("Delete Column (Shift+F8)", cmsg)) tbl_delete_col(&ts, ts.cur_col);
+		} else if (ev.action == ACT_WORD_SEL_LEFT) {
+			tbl_swap_cols(&ts, ts.cur_col, ts.cur_col - 1);
+		} else if (ev.action == ACT_WORD_SEL_RIGHT) {
+			tbl_swap_cols(&ts, ts.cur_col, ts.cur_col + 1);
+		} else if (ev.action == ACT_ALT_LEFT && ts.cur_col >= 0 && ts.cur_col < ts.max_cols) {
+			if (!ts.custom_widths) ts.custom_widths = calloc((size_t)ts.max_cols, sizeof(int));
+			if (ts.custom_widths && ts.col_widths[ts.cur_col] > 4) {
+				ts.custom_widths[ts.cur_col] = ts.col_widths[ts.cur_col] - 2;
+				tbl_recalc_widths(&ts);
+			}
+		} else if (ev.action == ACT_ALT_RIGHT && ts.cur_col >= 0 && ts.cur_col < ts.max_cols) {
+			if (!ts.custom_widths) ts.custom_widths = calloc((size_t)ts.max_cols, sizeof(int));
+			if (ts.custom_widths && ts.col_widths[ts.cur_col] < 80) {
+				ts.custom_widths[ts.cur_col] = ts.col_widths[ts.cur_col] + 2;
+				tbl_recalc_widths(&ts);
 			}
 		} else if (ev.action == ACT_INSERT || ev.action == ACT_F11) {
 			if (ts.row_count >= ts.row_cap) { ts.row_cap = ts.row_cap ? ts.row_cap * 2 : 128; TableRow *nr = realloc(ts.rows, (size_t)ts.row_cap * sizeof(TableRow)); if (nr) ts.rows = nr; }
