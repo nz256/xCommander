@@ -95,8 +95,12 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 		"Help", vs->wrap_mode ? "Unwrap" : "Wrap", "Quit",
 		vs->hex_mode ? "Text" : "Hex", "", "Edit", "Search", "Delete", "CodePg", "Quit", "Plugin", ""
 	};
-	if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
-		labels[6] = "Next";
+	if (g_mod_ctrl || g_mod_alt || g_mod_shift) {
+		for (int k = 0; k < 12; k++) labels[k] = "";
+		if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
+			labels[6] = "Next";
+			labels[7] = "Erase!";
+		}
 	}
 	attrset(COLOR_PAIR(6));
 	mvhline(height - 1, 0, ' ', width);

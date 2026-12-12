@@ -332,44 +332,35 @@ void draw_fkey_bar(int y, int width) {
 		"Help", "UserMn", "View", "Edit", "Copy", "RenMov",
 		"MkFold", "Delete", "ConfMn", "Quit", "Plugin", ""
 	};
-	if (g_mod_ctrl && g_mod_alt && g_mod_shift) {
+	if (g_mod_ctrl || g_mod_alt || g_mod_shift) {
 		for (int k = 0; k < 12; k++) labels[k] = "";
-		labels[7] = "Wipe!";
-	} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
-		labels[0] = "Left";
-		labels[1] = "Right";
-		labels[2] = "ToOth";
-		labels[3] = "";
-		labels[4] = "Pack";
-		labels[5] = "Link";
-		labels[6] = "Find";
-		labels[7] = "CmdH";
-		labels[8] = "FileH";
-		labels[9] = "DirH";
-		labels[10] = "ScrH";
-		labels[11] = "Color";
-	} else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
-		labels[0] = "Pack";
-		labels[1] = "TmpSav";
-		labels[2] = "";
-		labels[3] = "Create";
-		labels[4] = "";
-		labels[5] = "RenInP";
-		labels[6] = "";
-		labels[7] = "Erase!";
-		labels[8] = "";
-		labels[9] = "";
-	} else if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
-		labels[0] = "";
-		labels[1] = "";
-		labels[2] = "Name";
-		labels[3] = "Ext";
-		labels[4] = "Time";
-		labels[5] = "Size";
-		labels[6] = "";
-		labels[7] = "";
-		labels[8] = "";
-		labels[9] = "";
+		if (g_mod_ctrl && g_mod_alt && g_mod_shift) {
+			labels[7] = "Wipe!";
+		} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
+			labels[0] = "Left";
+			labels[1] = "Right";
+			labels[2] = "ToOth";
+			labels[4] = "Pack";
+			labels[5] = "Link";
+			labels[6] = "Find";
+			labels[7] = "CmdH";
+			labels[8] = "FileH";
+			labels[9] = "DirH";
+			labels[10] = "ScrH";
+			labels[11] = "Color";
+		} else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt) {
+			labels[0] = "Pack";
+			labels[1] = "TmpSav";
+			labels[3] = "Create";
+			labels[4] = "CopInP";
+			labels[5] = "RenInP";
+			labels[7] = "Erase!";
+		} else if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
+			labels[2] = "Name";
+			labels[3] = "Ext";
+			labels[4] = "Time";
+			labels[5] = "Size";
+		}
 	}
 
 	attrset(COLOR_PAIR(6));
