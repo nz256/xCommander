@@ -2967,6 +2967,42 @@ void ui_editor_help(void) {
 	ui_show_help_lines("Built-in Editor Help (F1)", lines, (int)(sizeof(lines) / sizeof(lines[0])));
 }
 
+
+void ui_calc_help(void) {
+	const char *lines[] = {
+		"=== 1. CALCULATOR KEYS & MODES ===",
+		"  Tab / F2           Toggle between Algebraic (ALG) and RPN modes",
+		"  Enter              Evaluate expression (in RPN: push/apply to stack)",
+		"  Ctrl+J / Sh+Enter  Evaluate and insert result into caller (cmdline/editor/cell/hex)",
+		"  Ctrl+C             Copy DEC result to system clipboard",
+		"  Ctrl+H             Copy HEX result (0x...) to system clipboard",
+		"  F1                 Open this Calculator Help",
+		"  Esc / F10          Close Calculator",
+		"",
+		"=== 2. RPN STACK COMMANDS (T, Z, Y, X) ===",
+		"  10 20 + 3 *        Enter full RPN sequence or push values step-by-step",
+		"  dup / swap / drop  Duplicate X / Swap X and Y / Pop X from stack",
+		"  over / rot / clear Copy Y to X / Rotate top 3 items / Clear entire stack",
+		"  neg / ~            Negate X (-X) / Bitwise NOT (~X)",
+		"",
+		"=== 3. OPERATORS, FUNCTIONS & LITERALS ===",
+		"  Arithmetic         +  -  *  /  % (mod)  ^ or ** (power)  ( ... )",
+		"  Bitwise (64-bit)   & (AND)  | (OR)  ~ (NOT)  << (SHL)  >> (SHR)  xor(a,b)",
+		"  Math Functions     sqrt cbrt sin cos tan asin acos atan ln log log2 exp",
+		"  Rounding & Utils   abs floor ceil round deg rad pow(a,b) min(a,b) max(a,b)",
+		"  Bases & Suffixes   0xFF (hex), 0b1010 (bin), 64K (*1024), 2M, 1G, pi, e",
+		"",
+		"=== 4. CONTEXT VARIABLES & QUICK EVAL ===",
+		"  ans / x / y        Last answer / RPN stack levels X and Y",
+		"  size               Selected items (or cursor file) byte size in Panels / Viewer",
+		"  off                Current byte offset in Hex Viewer (Ctrl+J jumps to result)",
+		"  c1..c64            Numeric values of columns 1..64 in current Table Editor row",
+		"  = <expr>           Type =expr in panel/terminal cmdline for instant eval + copy",
+		"  Ctrl+Alt+=         Instant inline eval in F4 Editor (incl. macros) & Table cells"
+	};
+	ui_show_help_lines("Calculator Help (F1)", lines, (int)(sizeof(lines) / sizeof(lines[0])));
+}
+
 void ui_table_help(void) {
 	const char *lines[] = {
 		"=== 1. NAVIGATION & SELECTION ===",

@@ -426,6 +426,7 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 
 		InputEvent ev = input_read();
 		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }
+		if (ev.action == ACT_F1) { ui_calc_help(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F10) break;
 		if (ev.action == ACT_TAB || ev.action == ACT_F2) { ctx->rpn_mode = !ctx->rpn_mode; err_msg[0] = 0; continue; }
 		if (ev.action == ACT_CTRL_C) { clipboard_copy(s_dec); ui_set_status_toast("Copied DEC to clipboard", 2, 12); continue; }
