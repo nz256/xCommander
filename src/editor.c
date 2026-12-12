@@ -3093,7 +3093,9 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 	while (1) {
 		int sw = ui_edit_file_switch(cur_path, line, col, cur_path, sizeof(cur_path), &line, &col);
 		if (!sw) break;
-		if (!ui_view_file_ex(cur_path, line, &line)) break;
+		char v_path[MAX_PATH * 2];
+		snprintf(v_path, sizeof(v_path), "%s", cur_path);
+		if (!ui_view_file_ex_at(cur_path, line, col, &line, &col)) break;
 	}
 	if (out_line) *out_line = line;
 	if (out_col) *out_col = col;

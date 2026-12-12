@@ -32,6 +32,9 @@ typedef struct {
 	int left_col;
 	int wrap_mode;
 	int hex_mode;
+	int cur_line;
+	int cur_col;
+	size_t cur_byte;
 	char search_query[128];
 	size_t match_offset;
 	size_t match_len;
@@ -75,12 +78,16 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 	if (pct > 100) pct = 100;
 	if (disp_sz == 0) pct = 100;
 
-	char right_info[128];
-	snprintf(right_info, sizeof(right_info), "%s | %s | %s | %zu B | %d%% ",
-		vs->hex_mode ? "RAW" : (vs->encoding[0] ? vs->encoding : "UTF-8"),
-		vs->hex_mode ? "HEX" : "TEXT",
-		vs->wrap_mode ? "Wrap" : "NoWrap",
-		disp_sz, pct);
+	char right_info[160];
+	if (vs->hex_mode) {
+		snprintf(right_info, sizeof(right_info), "RAW | HEX | Off 0x%zX | %zu B | %d%% ",
+			vs->cur_byte, disp_sz, pct);
+	} else {
+		snprintf(right_info, sizeof(right_info), "%s | %s | Ln %d/%d Col %d | %zu B | %d%% ",
+			vs->encoding[0] ? vs->encoding : "UTF-8",
+			vs->wrap_mode ? "Wrap" : "NoWrap",
+			vs->cur_line + 1, total_rows, vs->cur_col + 1, disp_sz, pct);
+	}
 
 	int rlen = (int)strlen(right_info);
 	int name_space = width - rlen - 2;
@@ -145,8 +152,9 @@ static void viewer_draw_hex(const ViewerState *vs, int height, int width) {
 			int ax = 60 + b;
 			if (off < vs->raw_size) {
 				unsigned char byte = vs->raw_data[off];
+				int is_cur = (off == vs->cur_byte);
 				int is_match = (vs->match_len > 0 && off >= vs->match_offset && off < vs->match_offset + vs->match_len);
-				attrset(is_match ? COLOR_PAIR(2) : COLOR_PAIR(1));
+				attrset(is_cur ? (COLOR_PAIR(86) | A_BOLD) : (is_match ? COLOR_PAIR(2) : COLOR_PAIR(1)));
 				if (hx + 2 < width) mvprintw(y, hx, "%02X", byte);
 				if (ax < width) {
 					if (byte >= 32 && byte <= 126) {
@@ -277,6 +285,10 @@ static int viewer_has_panel_file(int dir) {
 }
 
 int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
+	return ui_view_file_ex_at(filepath, start_line, 1, out_line, NULL);
+}
+
+int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int *out_line, int *out_col) {
 	int switch_to_edit = 0;
 	if (out_line) *out_line = 1;
 	FILE *f = fopen(filepath, "rb");
@@ -341,7 +353,16 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 		int total_rows = vs.hex_mode ? (int)((vs.size + 15) / 16) : vs.line_count;
 		if (total_rows < 1) total_rows = 1;
 		if (vs.top_line >= total_rows) vs.top_line = total_rows - 1;
-		if (start_line > 1 && vs.line_count > 0) { vs.top_line = start_line - 1; start_line = 0; }
+		if (start_line > 0 && vs.line_count > 0) {
+			int sl = start_line - 1;
+			if (sl >= vs.line_count) sl = vs.line_count - 1;
+			vs.cur_line = sl;
+			vs.cur_col = (start_col > 1) ? (start_col - 1) : 0;
+			vs.top_line = (sl > vis_rows / 2) ? (sl - vis_rows / 2) : 0;
+			if (!vs.wrap_mode && vs.cur_col >= width) vs.left_col = vs.cur_col - width / 2;
+			if (vs.line_offsets) vs.cur_byte = vs.line_offsets[sl];
+			start_line = 0;
+		}
 		if (vs.top_line < 0) vs.top_line = 0;
 
 		bkgd(COLOR_PAIR(1));
@@ -402,6 +423,25 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 			else viewer_draw_text(&vs, height, width);
 			viewer_draw_bars(&vs, filepath, height, width);
 		}
+		if (!img_mode && !vs.hex_mode && !vs.wrap_mode) {
+			int sy = 1 + (vs.cur_line - vs.top_line);
+			int sx = vs.cur_col - vs.left_col;
+			if (sy >= 1 && sy < height - 1 && sx >= 0 && sx < width) {
+				mvchgat(sy, sx, 1, A_BOLD, 86, NULL);
+				curs_set(1);
+				move(sy, sx);
+			} else curs_set(0);
+		} else if (!img_mode && !vs.hex_mode && vs.wrap_mode) {
+			int sy = 1 + (vs.cur_line - vs.top_line);
+			int sx = vs.cur_col < width ? vs.cur_col : (width - 1);
+			if (sy >= 1 && sy < height - 1 && sx >= 0) {
+				mvchgat(sy, sx, 1, A_BOLD, 86, NULL);
+				curs_set(1);
+				move(sy, sx);
+			} else curs_set(0);
+		} else {
+			curs_set(0);
+		}
 		printf("\033[?2026h"); fflush(stdout);
 		wnoutrefresh(stdscr); doupdate();
 		printf("\033[?2026l"); fflush(stdout);
@@ -436,11 +476,33 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 		if (ev.action == ACT_CTRL_MSG) { ctrl_sock_handle(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_MOUSE_WHEEL_UP) { vs.top_line -= 3; if (vs.top_line < 0) vs.top_line = 0; continue; }
 		if (ev.action == ACT_MOUSE_WHEEL_DOWN) { vs.top_line += 3; if (vs.top_line >= total_rows) vs.top_line = total_rows - 1; continue; }
-		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == height - 1) {
-			int col_w = width / 12; if (col_w < 3) col_w = 3;
-			int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
-			const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_F6, ACT_F7, g_mod_shift ? ACT_SHIFT_F8 : ACT_F8, ACT_F9, ACT_F10, ACT_F11, ACT_NONE };
-			ev.action = fk[idx];
+		if (ev.action == ACT_MOUSE_LEFT) {
+			if (ev.mouse_y == height - 1) {
+				int col_w = width / 12; if (col_w < 3) col_w = 3;
+				int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
+				const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_F6, ACT_F7, g_mod_shift ? ACT_SHIFT_F8 : ACT_F8, ACT_F9, ACT_F10, ACT_F11, ACT_NONE };
+				ev.action = fk[idx];
+			} else if (!img_mode && ev.mouse_y >= 1 && ev.mouse_y < height - 1) {
+				int row_clicked = vs.top_line + (ev.mouse_y - 1);
+				if (vs.hex_mode && vs.raw_size > 0) {
+					int b = -1;
+					if (ev.mouse_x >= 60 && ev.mouse_x < 76) b = ev.mouse_x - 60;
+					else if (ev.mouse_x >= 10 && ev.mouse_x < 59) {
+						int relx = ev.mouse_x - 10;
+						if (relx >= 25) relx--;
+						if (relx >= 0 && relx < 48) b = relx / 3;
+					}
+					if (b >= 0) {
+						size_t nb = (size_t)row_clicked * 16 + (size_t)b;
+						if (nb < vs.raw_size) vs.cur_byte = nb;
+					}
+				} else if (!vs.hex_mode && vs.line_count > 0) {
+					if (row_clicked >= vs.line_count) row_clicked = vs.line_count - 1;
+					vs.cur_line = row_clicked;
+					vs.cur_col = (vs.wrap_mode ? 0 : vs.left_col) + ev.mouse_x;
+				}
+				continue;
+			}
 		}
 		if (ev.action == ACT_NONE) continue;
 		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }
@@ -501,18 +563,60 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 		} else if (ev.action == ACT_F4) { if (!lines_indexed) { viewer_index_lines(&vs); lines_indexed = 1; }
 			if (kimg.valid && img_mode) { kitty_gfx_clear(); img_mode = 0; vs.hex_mode = 1; vs.top_line = 0; clearok(stdscr, TRUE); continue; }
 			if (kimg.valid && !img_mode) { img_mode = 1; vs.hex_mode = 0; clearok(stdscr, TRUE); continue; }
-			size_t cur_byte = 0;
-			if (!vs.hex_mode && vs.line_offsets && vs.top_line < vs.line_count) cur_byte = vs.line_offsets[vs.top_line];
-			else if (vs.hex_mode) cur_byte = (size_t)vs.top_line * 16;
-
 			vs.hex_mode = !vs.hex_mode;
 			if (vs.hex_mode) {
-				vs.top_line = (int)(cur_byte / 16);
+				size_t off = 0;
+				if (vs.line_offsets && vs.cur_line >= 0 && vs.cur_line < vs.line_count) {
+					size_t st = vs.line_offsets[vs.cur_line];
+					size_t en = (vs.cur_line + 1 < vs.line_count) ? vs.line_offsets[vs.cur_line + 1] : vs.size;
+					while (en > st && (vs.data[en - 1] == 10 || vs.data[en - 1] == 13)) en--;
+					off = st;
+					int cols = 0;
+					while (off < en && cols < vs.cur_col) {
+						wchar_t wc = 63;
+						int sp = mbtowc(&wc, (const char *)(vs.data + off), en - off);
+						if (sp <= 0) { sp = 1; cols += 1; }
+						else { int w = (wc == 9) ? (4 - (cols % 4)) : wcwidth(wc); cols += (w > 0 ? w : 1); }
+						off += (size_t)sp;
+					}
+					if (vs.size > 0 && vs.raw_size > 0 && vs.size != vs.raw_size) {
+						off = (size_t)(((double)off / (double)vs.size) * (double)vs.raw_size);
+					}
+				}
+				if (vs.raw_size > 0 && off >= vs.raw_size) off = vs.raw_size - 1;
+				vs.cur_byte = off;
+				int r = (int)(vs.cur_byte / 16);
+				vs.top_line = (r > vis_rows / 2) ? (r - vis_rows / 2) : 0;
 			} else {
-				vs.top_line = 0;
-				for (int l = 0; l < vs.line_count; l++) {
-					if (vs.line_offsets[l] <= cur_byte) vs.top_line = l;
-					else break;
+				size_t off = vs.cur_byte;
+				if (vs.size > 0 && vs.raw_size > 0 && vs.size != vs.raw_size) {
+					off = (size_t)(((double)off / (double)vs.raw_size) * (double)vs.size);
+				}
+				if (off > vs.size) off = vs.size;
+				int target_ln = 0;
+				if (vs.line_offsets && vs.line_count > 0) {
+					for (int l = 0; l < vs.line_count; l++) {
+						if (vs.line_offsets[l] <= off) target_ln = l;
+						else break;
+					}
+					size_t st = vs.line_offsets[target_ln];
+					size_t en = (target_ln + 1 < vs.line_count) ? vs.line_offsets[target_ln + 1] : vs.size;
+					while (en > st && (vs.data[en - 1] == 10 || vs.data[en - 1] == 13)) en--;
+					size_t lim = (off < en) ? off : en;
+					int cols = 0;
+					for (size_t p = st; p < lim; ) {
+						wchar_t wc = 63;
+						int sp = mbtowc(&wc, (const char *)(vs.data + p), lim - p);
+						if (sp <= 0) { sp = 1; cols += 1; }
+						else { int w = (wc == 9) ? (4 - (cols % 4)) : wcwidth(wc); cols += (w > 0 ? w : 1); }
+						p += (size_t)sp;
+					}
+					vs.cur_line = target_ln;
+					vs.cur_col = cols;
+					vs.top_line = (target_ln > vis_rows / 2) ? (target_ln - vis_rows / 2) : 0;
+					if (!vs.wrap_mode) {
+						vs.left_col = (vs.cur_col >= width) ? (vs.cur_col - width / 2) : 0;
+					}
 				}
 			}
 		} else if (ev.action == ACT_F7) {
@@ -531,24 +635,97 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 				ui_message("Search", "No more matches found");
 			}
 		} else if (ev.action == ACT_UP) {
-			if (vs.top_line > 0) vs.top_line--;
+			if (vs.hex_mode) {
+				if (vs.cur_byte >= 16) vs.cur_byte -= 16;
+				int r = (int)(vs.cur_byte / 16);
+				if (r < vs.top_line) vs.top_line = r;
+			} else {
+				if (vs.cur_line > 0) vs.cur_line--;
+				if (vs.cur_line < vs.top_line) vs.top_line = vs.cur_line;
+			}
 		} else if (ev.action == ACT_DOWN) {
-			if (vs.top_line + 1 < total_rows) vs.top_line++;
+			if (vs.hex_mode) {
+				if (vs.cur_byte + 16 < vs.raw_size) vs.cur_byte += 16;
+				int r = (int)(vs.cur_byte / 16);
+				if (r >= vs.top_line + vis_rows) vs.top_line = r - vis_rows + 1;
+			} else {
+				if (vs.cur_line + 1 < vs.line_count) vs.cur_line++;
+				if (vs.cur_line >= vs.top_line + vis_rows) vs.top_line = vs.cur_line - vis_rows + 1;
+			}
+		} else if (ev.action == ACT_LEFT && !img_mode) {
+			if (vs.hex_mode) {
+				if (vs.cur_byte > 0) vs.cur_byte--;
+				int r = (int)(vs.cur_byte / 16);
+				if (r < vs.top_line) vs.top_line = r;
+			} else {
+				if (vs.cur_col > 0) vs.cur_col--;
+				if (!vs.wrap_mode && vs.cur_col < vs.left_col) vs.left_col = vs.cur_col;
+			}
+		} else if (ev.action == ACT_RIGHT && !img_mode) {
+			if (vs.hex_mode) {
+				if (vs.cur_byte + 1 < vs.raw_size) vs.cur_byte++;
+				int r = (int)(vs.cur_byte / 16);
+				if (r >= vs.top_line + vis_rows) vs.top_line = r - vis_rows + 1;
+			} else {
+				vs.cur_col++;
+				if (!vs.wrap_mode && vs.cur_col >= vs.left_col + width) vs.left_col = vs.cur_col - width + 1;
+			}
 		} else if (ev.action == ACT_PGUP) {
-			vs.top_line -= vis_rows;
-			if (vs.top_line < 0) vs.top_line = 0;
+			if (vs.hex_mode) {
+				size_t step = (size_t)vis_rows * 16;
+				vs.cur_byte = (vs.cur_byte > step) ? (vs.cur_byte - step) : 0;
+				vs.top_line = (int)(vs.cur_byte / 16);
+			} else {
+				vs.cur_line -= vis_rows; if (vs.cur_line < 0) vs.cur_line = 0;
+				vs.top_line -= vis_rows; if (vs.top_line < 0) vs.top_line = 0;
+			}
 		} else if (ev.action == ACT_PGDN) {
-			vs.top_line += vis_rows;
-			if (vs.top_line >= total_rows) vs.top_line = total_rows - 1;
+			if (vs.hex_mode) {
+				size_t step = (size_t)vis_rows * 16;
+				vs.cur_byte += step;
+				if (vs.raw_size > 0 && vs.cur_byte >= vs.raw_size) vs.cur_byte = vs.raw_size - 1;
+				int r = (int)(vs.cur_byte / 16);
+				if (r >= vs.top_line + vis_rows) vs.top_line = r - vis_rows + 1;
+			} else {
+				vs.cur_line += vis_rows;
+				if (vs.line_count > 0 && vs.cur_line >= vs.line_count) vs.cur_line = vs.line_count - 1;
+				vs.top_line += vis_rows;
+				if (vs.top_line >= total_rows) vs.top_line = total_rows - 1;
+			}
 		} else if (ev.action == ACT_HOME) {
-			vs.top_line = 0;
-			vs.left_col = 0;
+			if (vs.hex_mode) {
+				vs.cur_byte &= ~(size_t)15;
+			} else {
+				vs.cur_col = 0; vs.left_col = 0;
+			}
 		} else if (ev.action == ACT_END) {
-			vs.top_line = (total_rows > vis_rows) ? (total_rows - vis_rows) : 0;
-		} else if (ev.action == ACT_LEFT && !vs.hex_mode && !vs.wrap_mode) {
-			if (vs.left_col > 0) vs.left_col--;
-		} else if (ev.action == ACT_RIGHT && !vs.hex_mode && !vs.wrap_mode) {
-			vs.left_col++;
+			if (vs.hex_mode) {
+				vs.cur_byte |= 15;
+				if (vs.raw_size > 0 && vs.cur_byte >= vs.raw_size) vs.cur_byte = vs.raw_size - 1;
+			} else if (vs.line_offsets && vs.cur_line < vs.line_count) {
+				size_t st = vs.line_offsets[vs.cur_line];
+				size_t en = (vs.cur_line + 1 < vs.line_count) ? vs.line_offsets[vs.cur_line + 1] : vs.size;
+				while (en > st && (vs.data[en - 1] == 10 || vs.data[en - 1] == 13)) en--;
+				int cols = 0;
+				for (size_t p = st; p < en; ) {
+					wchar_t wc = 63; int sp = mbtowc(&wc, (const char *)(vs.data + p), en - p);
+					if (sp <= 0) { sp = 1; cols += 1; }
+					else { int w = (wc == 9) ? (4 - (cols % 4)) : wcwidth(wc); cols += (w > 0 ? w : 1); }
+					p += (size_t)sp;
+				}
+				vs.cur_col = cols;
+				if (!vs.wrap_mode && vs.cur_col >= vs.left_col + width) vs.left_col = vs.cur_col - width + 1;
+			}
+		} else if (ev.action == ACT_CTRL_HOME) {
+			vs.cur_byte = 0; vs.cur_line = 0; vs.cur_col = 0; vs.top_line = 0; vs.left_col = 0;
+		} else if (ev.action == ACT_CTRL_END) {
+			if (vs.hex_mode && vs.raw_size > 0) {
+				vs.cur_byte = vs.raw_size - 1;
+				vs.top_line = (total_rows > vis_rows) ? (total_rows - vis_rows) : 0;
+			} else if (vs.line_count > 0) {
+				vs.cur_line = vs.line_count - 1; vs.cur_col = 0;
+				vs.top_line = (total_rows > vis_rows) ? (total_rows - vis_rows) : 0;
+			}
 		} else if (ev.action == ACT_CTRL_PGDN || (ev.action == ACT_CHAR && (ev.ch == L']' || ev.ch == L'ъ' || ev.ch == L'Ъ'))) {
 			if (viewer_has_panel_file(1)) { switch_to_edit = 2; break; }
 		} else if (ev.action == ACT_CTRL_PGUP || (ev.action == ACT_CHAR && (ev.ch == L'[' || ev.ch == L'х' || ev.ch == L'Х'))) {
@@ -556,7 +733,9 @@ int ui_view_file_ex(const char *filepath, int start_line, int *out_line) {
 		}
 	}
 
-	if (out_line) *out_line = vs.top_line + 1;
+	curs_set(0);
+	if (out_line) *out_line = vs.cur_line + 1;
+	if (out_col) *out_col = vs.cur_col + 1;
 	if (kimg.valid) { kitty_gfx_clear(); kitty_gfx_free(&kimg); }
 	free(vs.line_offsets);
 	free(vs.raw_data);
@@ -586,7 +765,7 @@ void ui_view_file(const char *filepath) {
 	snprintf(cur_path, sizeof(cur_path), "%s", filepath);
 	int line = 1, col = 1;
 	while (1) {
-		int act = ui_view_file_ex(cur_path, line, &line);
+		int act = ui_view_file_ex_at(cur_path, line, col, &line, &col);
 		if (act == 0) break;
 		if (act == 4) {
 			if (!active_panel) break;
