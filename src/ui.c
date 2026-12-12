@@ -2996,7 +2996,7 @@ void ui_calc_help(void) {
 		"  ans / x / y        Last answer / RPN stack levels X and Y",
 		"  size               Selected items (or cursor file) byte size in Panels / Viewer",
 		"  off                Current byte offset in Hex Viewer (Ctrl+J jumps to result)",
-		"  c1..c64            Numeric values of columns 1..64 in current Table Editor row",
+		"  c0 / c1..c64       Current row number (#) / Column 1..64 values in Table Editor",
 		"  = <expr>           Type =expr in panel/terminal cmdline for instant eval + copy",
 		"  Ctrl+Alt+=         Instant inline eval in F4 Editor (incl. macros) & Table cells"
 	};
@@ -3025,7 +3025,8 @@ void ui_table_help(void) {
 		"  Alt+Left / Right   Decrease / increase current column width",
 		"  Ctrl+C / Ctrl+V    Copy current cell / Paste into current cell",
 		"  Ctrl+Z / Ctrl+R    Undo / Redo last table action (up to 128 steps)",
-		"  Ctrl+Alt+C / =     Calculator dialog / Instant cell eval (vars c1..cN, ans)",
+		"  Ctrl+Alt+C / =     Calculator dialog / Instant cell eval (c0=row#, c1..cN, ans)",
+		"  Alt+=              Batch formula: Fill down or Evaluate column formulas",
 		"  F12 / Ctrl+I       Column statistics (Sum, Avg, Min, Max, Unique count)",
 		"  F2                 Save table to file (preserves delimiter, encoding & sudo)",
 		"",

@@ -44,6 +44,7 @@ static int lookup_var(const CalcContext *ctx, const char *name, double *out) {
 	if (strcasecmp(name, "y") == 0) { *out = (ctx->stack_len > 1) ? ctx->stack[1] : 0.0; return 1; }
 	if (strcasecmp(name, "size") == 0) { *out = ctx->var_size; return 1; }
 	if (strcasecmp(name, "off") == 0) { *out = ctx->var_off; return 1; }
+	if (strcasecmp(name, "c0") == 0) { *out = ctx->var_row; return 1; }
 	if ((name[0] == 'c' || name[0] == 'C') && isdigit((unsigned char)name[1])) {
 		char *ep = NULL;
 		long idx = strtol(name + 1, &ep, 10);

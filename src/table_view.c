@@ -666,13 +666,14 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	ui_draw_status_toast(w);
 }
 
-static void tbl_load_row_vars(const TableState *ts, CalcContext *ctx) {
+static void tbl_load_row_vars_at(const TableState *ts, int row, CalcContext *ctx) {
 	ctx->col_count = 0;
-	if (!ts || ts->cur_row < 0 || ts->cur_row >= ts->row_count) return;
-	int cc = ts->rows[ts->cur_row].col_count;
+	ctx->var_row = (row >= 0) ? (double)(row + 1) : 0.0;
+	if (!ts || row < 0 || row >= ts->row_count) return;
+	int cc = ts->rows[row].col_count;
 	if (cc > CALC_MAX_COLS) cc = CALC_MAX_COLS;
 	for (int c = 0; c < cc; c++) {
-		const char *v = ts->rows[ts->cur_row].cells[c] ? ts->rows[ts->cur_row].cells[c] : "";
+		const char *v = ts->rows[row].cells[c] ? ts->rows[row].cells[c] : "";
 		char nb[128]; snprintf(nb, sizeof(nb), "%s", v);
 		for (char *p = nb; *p; p++) if (*p == ',') *p = '.';
 		char *ep = NULL;
@@ -680,6 +681,67 @@ static void tbl_load_row_vars(const TableState *ts, CalcContext *ctx) {
 		ctx->col_vals[c] = (ep && ep != nb) ? dv : 0.0;
 	}
 	ctx->col_count = cc;
+}
+
+static void tbl_load_row_vars(const TableState *ts, CalcContext *ctx) {
+	tbl_load_row_vars_at(ts, ts ? ts->cur_row : -1, ctx);
+}
+
+static int tbl_cell_looks_like_formula(const char *s) {
+	if (!s) return 0;
+	while (*s == ' ' || *s == '\t') s++;
+	if (!*s) return 0;
+	if (*s == '=') return 1;
+	char *ep = NULL;
+	strtod(s, &ep);
+	while (ep && (*ep == ' ' || *ep == '\t')) ep++;
+	if (ep && ep != s && *ep == 0) return 0;
+	for (const char *p = s; *p; p++) {
+		if (*p == '+' || *p == '*' || *p == '/' || *p == '%' || *p == '^' || *p == '(') return 1;
+		if ((*p == 'c' || *p == 'C') && (p == s || p[-1] == ' ' || p[-1] == '\t') && p[1] >= '0' && p[1] <= '9') return 1;
+	}
+	return 0;
+}
+
+static void tbl_batch_eval_column(TableState *ts) {
+	const char *items[2] = {
+		"1. Fill formula down (current -> bottom)",
+		"2. Evaluate formulas in column"
+	};
+	char picked[64] = "";
+	if (!ui_dialog_menu("Batch Formula (Alt+=)", items, 2, picked, sizeof(picked))) return;
+	int fill_down = (picked[0] == '1');
+	char formula[1024] = "";
+	if (fill_down) {
+		snprintf(formula, sizeof(formula), "%s", tbl_get_cell(ts, ts->cur_row, ts->cur_col));
+		if (!formula[0]) { ui_message("Batch Formula", "Current cell is empty"); return; }
+	}
+	int start_r = fill_down ? ts->cur_row : ((ts->has_header && ts->row_count > 1) ? 1 : 0);
+	int ok_cnt = 0, pushed = 0;
+	char first_err[160] = "";
+	CalcContext *ctx = calc_global_ctx();
+	for (int r = start_r; r < ts->row_count; r++) {
+		if (!tbl_row_matches_filter(ts, r)) continue;
+		const char *expr = fill_down ? formula : tbl_get_cell(ts, r, ts->cur_col);
+		if (!fill_down && !tbl_cell_looks_like_formula(expr)) continue;
+		tbl_load_row_vars_at(ts, r, ctx);
+		double val = 0.0; char err[128] = "";
+		if (calc_eval(ctx, expr, &val, err, sizeof(err))) {
+			if (!pushed) { tbl_push_undo(ts); pushed = 1; }
+			char out[128]; calc_format_number(val, out, sizeof(out));
+			tbl_set_cell(ts, r, ts->cur_col, out);
+			ok_cnt++;
+		} else if (!first_err[0]) {
+			snprintf(first_err, sizeof(first_err), "Row %d: %s", r + 1, err);
+		}
+	}
+	if (first_err[0]) ui_message("Formula Error", first_err);
+	else if (ok_cnt > 0) {
+		char toast[64]; snprintf(toast, sizeof(toast), "Evaluated %d cell(s)", ok_cnt);
+		ui_set_status_toast(toast, 3, 12);
+	} else {
+		ui_set_status_toast("No formulas found in column", 2, 12);
+	}
 }
 
 void ui_table_file(const char *filepath) {
@@ -893,11 +955,13 @@ void ui_table_file(const char *filepath) {
 			CalcContext *ctx = calc_global_ctx();
 			tbl_load_row_vars(&ts, ctx);
 			char hint[128], out[128] = "";
-			snprintf(hint, sizeof(hint), "Table [R%d:C%d]: vars c1..c%d, ans | Ctrl+J: Write cell", ts.cur_row + 1, ts.cur_col + 1, ctx->col_count);
+			snprintf(hint, sizeof(hint), "Table [R%d:C%d]: c0=row(#), c1..c%d, ans | Ctrl+J: Write", ts.cur_row + 1, ts.cur_col + 1, ctx->col_count);
 			if (ui_calc_dialog(tbl_get_cell(&ts, ts.cur_row, ts.cur_col), hint, out, sizeof(out)) && out[0]) {
 				tbl_push_undo(&ts);
 				tbl_set_cell(&ts, ts.cur_row, ts.cur_col, out);
 			}
+		} else if (ev.action == ACT_ALT_CHAR && (ev.ch == L'=' || ev.ch == L'+')) {
+			tbl_batch_eval_column(&ts);
 		} else if (ev.action == ACT_CTRL_ALT_EQ) {
 			const char *expr = tbl_get_cell(&ts, ts.cur_row, ts.cur_col);
 			if (expr && expr[0]) {

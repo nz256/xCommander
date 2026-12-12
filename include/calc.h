@@ -13,6 +13,7 @@ typedef struct {
 	double ans;
 	double var_size;
 	double var_off;
+	double var_row;
 	double col_vals[CALC_MAX_COLS];
 	int col_count;
 } CalcContext;
