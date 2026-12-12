@@ -270,7 +270,7 @@ static int tbl_row_cmp(const void *a, const void *b) {
 }
 
 static void tbl_draw(const TableState *ts, int h, int w) {
-	bkgd(COLOR_PAIR(1)); werase(stdscr);
+	bkgd(COLOR_PAIR(1));
 	attrset(COLOR_PAIR(2)); mvhline(0, 0, 32, w);
 	const char *bn = strrchr(ts->filepath, 47); bn = bn ? bn + 1 : ts->filepath;
 	const char *dname = (ts->delim == 9) ? "TAB" : (ts->delim == 59 ? ";" : (ts->delim == 124 ? "|" : ","));
@@ -313,6 +313,8 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 			x += cw;
 		}
 	}
+	attrset(COLOR_PAIR(1));
+	while (y < max_y) mvhline(y++, 0, 32, w);
 	attrset(COLOR_PAIR(2)); mvhline(h - 2, 0, 32, w);
 	char preview[1024];
 	snprintf(preview, sizeof(preview), " [R%d:C%d] %s", ts->cur_row + 1, ts->cur_col + 1, tbl_get_cell(ts, ts->cur_row, ts->cur_col));
@@ -355,7 +357,10 @@ void ui_table_file(const char *filepath) {
 			if (used <= w) break;
 			ts.left_col++;
 		}
-		tbl_draw(&ts, h, w); wnoutrefresh(stdscr); doupdate();
+		tbl_draw(&ts, h, w);
+		printf("\033[?2026h"); fflush(stdout);
+		wnoutrefresh(stdscr); doupdate();
+		printf("\033[?2026l"); fflush(stdout);
 		InputEvent ev = input_read();
 		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_MOUSE_LEFT && ev.mouse_y == h - 1) {
@@ -397,7 +402,7 @@ void ui_table_file(const char *filepath) {
 				snprintf(ts.encoding, sizeof(ts.encoding), "%s", pe);
 				if (!ts.modified) tbl_load_file(&ts, ts.filepath, 1, 1); else ts.modified = 1;
 			}
-		} else if (ev.action == ACT_INSERT) {
+		} else if (ev.action == ACT_INSERT || ev.action == ACT_F11) {
 			if (ts.row_count >= ts.row_cap) { ts.row_cap = ts.row_cap ? ts.row_cap * 2 : 128; TableRow *nr = realloc(ts.rows, (size_t)ts.row_cap * sizeof(TableRow)); if (nr) ts.rows = nr; }
 			int ins = ts.cur_row + 1;
 			memmove(&ts.rows[ins + 1], &ts.rows[ins], (size_t)(ts.row_count - ins) * sizeof(TableRow));
