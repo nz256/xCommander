@@ -28,11 +28,14 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | Key / Action | Description |
 | :--- | :--- |
 | `Arrows` | Move active cell up / down / left / right |
+| `Shift+Arrows` | Select rectangular cell block (`Esc` clears selection) |
+| `Ctrl+A` | Select all data rows (press twice to include header row) |
 | `Tab` / `Shift+Tab` | Move to next / previous column |
 | `Home` / `End` | Jump to first / last column in current row |
 | `Ctrl+Home` / `Ctrl+End` | Jump to first / last row of table |
 | `PageUp` / `PageDown` | Scroll one page up / down |
-| `Mouse Click` | Select cell (clicking a column header triggers 3-state sort on that column) |
+| `Mouse Click / Drag` | Select cell or drag a rectangular block (with auto-scroll at screen edges) |
+| `Mouse Row# / Ctrl+Click` | Click row number to select entire row; `Ctrl+Click` column header to select entire column (plain click sorts) |
 | `Mouse Double-Click` | Edit clicked cell value immediately |
 | `Mouse Wheel` | Scroll rows up / down |
 
@@ -41,7 +44,10 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | Key | Label | Action |
 | :--- | :--- | :--- |
 | `Enter` | — | Edit active cell value (auto-quotes delimiters and newlines per RFC 4180) |
-| `Ctrl+C` / `Ctrl+V` | — | Copy current cell value / Paste clipboard text into current cell |
+| `Ctrl+C` / `Ctrl+X` | — | Copy / Cut active cell or selected block as TSV (compatible with Calc/Excel) |
+| `Ctrl+V` / `Shift+Ins` | — | Smart paste TSV grid with auto-expansion (or fill selected block with a single value) |
+| `Delete` | — | Clear active cell or selected block |
+| `Alt+C` | — | Clipboard & block menu: Copy entire row/column, Paste insert rows below |
 | `Ctrl+Z` / `Ctrl+R` | — | Undo / Redo last table change (up to 128 steps: edits, rows, columns, sort) |
 | `F11` / `Insert` | `InsRow` | Insert a new empty row below the current row |
 | `Ctrl+Shift+D` | — | Duplicate current row immediately below |

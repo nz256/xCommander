@@ -38,6 +38,9 @@ typedef struct {
 	int *custom_widths;
 	int cur_row;
 	int cur_col;
+	int sel_active;
+	int sel_anchor_r;
+	int sel_anchor_c;
 	int top_row;
 	int left_col;
 	int sort_col;
@@ -626,8 +629,13 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 		for (int c = ts->left_col; c < ts->max_cols && x < w; c++) {
 			int cw = ts->col_widths[c];
 			int is_c = (r == ts->cur_row && c == ts->cur_col);
-			attrset(is_c ? (COLOR_PAIR(86) | A_BOLD) : COLOR_PAIR(1));
-			if (is_c) mvhline(y, x, 32, (x + cw - 1 < w) ? (cw - 1) : (w - x));
+			int r1 = ts->sel_anchor_r < ts->cur_row ? ts->sel_anchor_r : ts->cur_row;
+			int r2 = ts->sel_anchor_r > ts->cur_row ? ts->sel_anchor_r : ts->cur_row;
+			int c1 = ts->sel_anchor_c < ts->cur_col ? ts->sel_anchor_c : ts->cur_col;
+			int c2 = ts->sel_anchor_c > ts->cur_col ? ts->sel_anchor_c : ts->cur_col;
+			int is_s = (ts->sel_active && r >= r1 && r <= r2 && c >= c1 && c <= c2);
+			attrset(is_c ? (COLOR_PAIR(86) | A_BOLD) : (is_s ? COLOR_PAIR(2) : COLOR_PAIR(1)));
+			if (is_c || is_s) mvhline(y, x, 32, (x + cw - 1 < w) ? (cw - 1) : (w - x));
 			tbl_print_cell(y, x + 1, (x + cw - 1 < w ? cw - 2 : w - x - 1), tbl_get_cell(ts, r, c));
 			attrset(COLOR_PAIR(1));
 			if (x + cw - 1 < w) mvaddch(y, x + cw - 1, ACS_VLINE);
@@ -747,6 +755,135 @@ static void tbl_batch_eval_column(TableState *ts) {
 	}
 }
 
+static void tbl_sel_bounds(const TableState *ts, int *r1, int *c1, int *r2, int *c2) {
+	if (ts->sel_active) {
+		*r1 = ts->sel_anchor_r < ts->cur_row ? ts->sel_anchor_r : ts->cur_row;
+		*r2 = ts->sel_anchor_r > ts->cur_row ? ts->sel_anchor_r : ts->cur_row;
+		*c1 = ts->sel_anchor_c < ts->cur_col ? ts->sel_anchor_c : ts->cur_col;
+		*c2 = ts->sel_anchor_c > ts->cur_col ? ts->sel_anchor_c : ts->cur_col;
+	} else {
+		*r1 = *r2 = ts->cur_row;
+		*c1 = *c2 = ts->cur_col;
+	}
+}
+
+static void tbl_copy_range(const TableState *ts, int r1, int c1, int r2, int c2, const char *label) {
+	size_t cap = 4096, len = 0;
+	char *buf = malloc(cap);
+	if (!buf) return;
+	buf[0] = 0;
+	int rows_copied = 0;
+	for (int r = r1; r <= r2 && r < ts->row_count; r++) {
+		if (r1 != r2 && !tbl_row_matches_filter(ts, r)) continue;
+		if (rows_copied > 0) {
+			if (len + 2 >= cap) { cap *= 2; buf = realloc(buf, cap); if (!buf) return; }
+			buf[len++] = '\n'; buf[len] = 0;
+		}
+		for (int c = c1; c <= c2; c++) {
+			const char *val = tbl_get_cell(ts, r, c);
+			size_t vlen = strlen(val);
+			while (len + vlen + 4 >= cap) { cap *= 2; buf = realloc(buf, cap); if (!buf) return; }
+			if (c > c1) buf[len++] = '\t';
+			memcpy(buf + len, val, vlen);
+			len += vlen; buf[len] = 0;
+		}
+		rows_copied++;
+	}
+	clipboard_copy(buf);
+	free(buf);
+	char toast[64];
+	snprintf(toast, sizeof(toast), "Copied %s (%dx%d)", label, rows_copied, c2 - c1 + 1);
+	ui_set_status_toast(toast, 2, 12);
+}
+
+static void tbl_clear_range(TableState *ts, int r1, int c1, int r2, int c2) {
+	tbl_push_undo(ts);
+	for (int r = r1; r <= r2 && r < ts->row_count; r++) {
+		if (r1 != r2 && !tbl_row_matches_filter(ts, r)) continue;
+		for (int c = c1; c <= c2; c++) tbl_set_cell(ts, r, c, "");
+	}
+}
+
+static int tbl_insert_empty_row_at(TableState *ts, int idx) {
+	if (ts->row_count >= ts->row_cap) {
+		int nc = ts->row_cap ? ts->row_cap * 2 : 128;
+		TableRow *nr = realloc(ts->rows, (size_t)nc * sizeof(TableRow));
+		if (!nr) return 0;
+		ts->rows = nr; ts->row_cap = nc;
+	}
+	if (idx < ts->row_count) memmove(&ts->rows[idx + 1], &ts->rows[idx], (size_t)(ts->row_count - idx) * sizeof(TableRow));
+	memset(&ts->rows[idx], 0, sizeof(TableRow));
+	ts->rows[idx].orig_idx = ts->row_count;
+	ts->row_count++;
+	return 1;
+}
+
+static void tbl_paste_tsv(TableState *ts, int insert_rows) {
+	char *pbuf = malloc(65536);
+	if (!pbuf) return;
+	size_t plen = clipboard_paste_raw(pbuf, 65536);
+	while (plen > 0 && (pbuf[plen - 1] == 10 || pbuf[plen - 1] == 13)) pbuf[--plen] = 0;
+	if (plen == 0) { free(pbuf); return; }
+	tbl_push_undo(ts);
+	int has_tab = (strchr(pbuf, '\t') != NULL), has_nl = (strchr(pbuf, '\n') != NULL);
+	if (!insert_rows && ts->sel_active && !has_tab && !has_nl) {
+		int r1, c1, r2, c2; tbl_sel_bounds(ts, &r1, &c1, &r2, &c2);
+		for (int r = r1; r <= r2 && r < ts->row_count; r++) {
+			if (r1 != r2 && !tbl_row_matches_filter(ts, r)) continue;
+			for (int c = c1; c <= c2; c++) tbl_set_cell(ts, r, c, pbuf);
+		}
+		free(pbuf);
+		ui_set_status_toast("Filled selection", 2, 12);
+		return;
+	}
+	int r = insert_rows ? (ts->cur_row + 1) : ts->cur_row, rows_pasted = 0, max_c = 1;
+	char *line = pbuf;
+	while (line) {
+		char *nl = strchr(line, '\n');
+		if (nl) *nl = 0;
+		size_t ll = strlen(line);
+		if (ll > 0 && line[ll - 1] == '\r') line[--ll] = 0;
+		if (insert_rows) { if (!tbl_insert_empty_row_at(ts, r)) break; }
+		else while (r >= ts->row_count) { if (!tbl_insert_empty_row_at(ts, ts->row_count)) break; }
+		int c = insert_rows ? 0 : ts->cur_col, cols_in_row = 0;
+		char *cell = line;
+		while (cell) {
+			char *tab = strchr(cell, '\t');
+			if (tab) *tab = 0;
+			tbl_set_cell(ts, r, c, cell);
+			c++; cols_in_row++;
+			cell = tab ? (tab + 1) : NULL;
+		}
+		if (cols_in_row > max_c) max_c = cols_in_row;
+		r++; rows_pasted++;
+		line = nl ? (nl + 1) : NULL;
+	}
+	free(pbuf);
+	char toast[64];
+	snprintf(toast, sizeof(toast), "Pasted %dx%d", rows_pasted, max_c);
+	ui_set_status_toast(toast, 2, 12);
+}
+
+static void tbl_clipboard_menu(TableState *ts) {
+	const char *items[6] = {
+		"1. Copy cell / selection (Ctrl+C)",
+		"2. Copy entire row (TSV)",
+		"3. Copy entire column (TSV)",
+		"4. Paste overwrite (Ctrl+V)",
+		"5. Paste insert rows below",
+		"6. Clear cell / selection (Del)"
+	};
+	char picked[64] = "";
+	if (!ui_dialog_menu("Clipboard & Block (Alt+C)", items, 6, picked, sizeof(picked))) return;
+	int r1, c1, r2, c2; tbl_sel_bounds(ts, &r1, &c1, &r2, &c2);
+	if (picked[0] == '1') tbl_copy_range(ts, r1, c1, r2, c2, ts->sel_active ? "block" : "cell");
+	else if (picked[0] == '2') tbl_copy_range(ts, ts->cur_row, 0, ts->cur_row, ts->max_cols - 1, "row");
+	else if (picked[0] == '3') tbl_copy_range(ts, ts->has_header ? 1 : 0, ts->cur_col, ts->row_count - 1, ts->cur_col, "col");
+	else if (picked[0] == '4') tbl_paste_tsv(ts, 0);
+	else if (picked[0] == '5') tbl_paste_tsv(ts, 1);
+	else if (picked[0] == '6') { tbl_clear_range(ts, r1, c1, r2, c2); ts->sel_active = 0; }
+}
+
 void ui_table_file(const char *filepath) {
 	TableState ts; memset(&ts, 0, sizeof(ts)); ts.has_header = 1; ts.sort_col = -1;
 	if (!tbl_load_file(&ts, filepath, 0, 0)) { ui_message("Error", "Cannot open table file"); return; }
@@ -777,8 +914,10 @@ void ui_table_file(const char *filepath) {
 		printf("\033[?2026l"); fflush(stdout);
 		InputEvent ev = input_read();
 		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }
-		if (ev.action == ACT_MOUSE_LEFT || ev.action == ACT_MOUSE_DBL) {
-			if (ev.mouse_y == h - 1) {
+		if (ev.action == ACT_MOUSE_LEFT || ev.action == ACT_MOUSE_DBL || ev.action == ACT_MOUSE_DRAG) {
+			int is_drag = (ev.action == ACT_MOUSE_DRAG), ext_mod = (g_mod_shift || g_mod_ctrl);
+			int max_data_y = h - (has_prev ? 2 : 1);
+			if (!is_drag && ev.mouse_y == h - 1) {
 				int cw = w / 12; if (cw < 3) cw = 3; int idx = ev.mouse_x / cw; if (idx > 11) idx = 11;
 				const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_F5, ACT_F6, ACT_F7, ACT_F8, ACT_F9, ACT_F10, ACT_INSERT, ACT_F12 };
 				if (!g_mod_ctrl && !g_mod_alt && !g_mod_shift) ev.action = fk[idx];
@@ -787,9 +926,11 @@ void ui_table_file(const char *filepath) {
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 7) ev.action = ACT_SHIFT_F8;
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 10) ev.action = ACT_SHIFT_F11;
 				else ev.action = ACT_NONE;
-			} else if (ev.mouse_y >= 1 && ev.mouse_y < h - (has_prev ? 2 : 1)) {
+			} else if (is_drag || (ev.mouse_y >= 1 && ev.mouse_y < max_data_y)) {
 				int clicked_c = ts.cur_col;
-				if (ev.mouse_x >= 6) {
+				if (is_drag && ev.mouse_x >= w - 1 && ts.cur_col + 1 < ts.max_cols) clicked_c = ts.cur_col + 1;
+				else if (is_drag && ev.mouse_x < 6 && ts.left_col > 0) clicked_c = ts.left_col - 1;
+				else if (ev.mouse_x >= 6) {
 					int cx = 6;
 					for (int c = ts.left_col; c < ts.max_cols && cx < w; c++) {
 						int cw = ts.col_widths[c];
@@ -797,33 +938,46 @@ void ui_table_file(const char *filepath) {
 						cx += cw;
 					}
 				}
-				if (ts.has_header && ev.mouse_y == 1) {
-					if (ev.mouse_x >= 6) {
-						ts.cur_col = clicked_c;
-						ev.action = ACT_F6;
+				if (!is_drag && ts.has_header && ev.mouse_y == 1) {
+					if (ev.mouse_x >= 6 && ext_mod) {
+						if (!ts.sel_active) { ts.sel_anchor_r = 1; ts.sel_anchor_c = clicked_c; }
+						ts.sel_active = 1; ts.cur_row = ts.row_count - 1; ts.cur_col = clicked_c; ev.action = ACT_NONE;
+					} else if (ev.mouse_x >= 6) {
+						ts.sel_active = 0; ts.cur_col = clicked_c; ev.action = ACT_F6;
 					} else {
-						ts.cur_row = 0;
-						ts.cur_col = 0;
-						ev.action = ACT_NONE;
+						ts.sel_active = 0; ts.cur_row = 0; ts.cur_col = 0; ev.action = ACT_NONE;
 					}
-				} else if (!ts.has_header || ev.mouse_y >= 3) {
-					int data_y = ev.mouse_y - (ts.has_header ? 3 : 1);
-					int sr = ts.top_row; if (ts.has_header && sr == 0) sr = 1;
-					int target_r = -1, seen = 0;
-					for (int rr = sr; rr < ts.row_count; rr++) {
-						if (!tbl_row_matches_filter(&ts, rr)) continue;
-						if (seen == data_y) { target_r = rr; break; }
-						seen++;
+				} else {
+					int min_dy = ts.has_header ? 3 : 1, target_r = -1;
+					if (is_drag && ev.mouse_y < min_dy) target_r = ts.cur_row > min_top ? ts.cur_row - 1 : min_top;
+					else if (is_drag && ev.mouse_y >= max_data_y) target_r = ts.cur_row + 1 < ts.row_count ? ts.cur_row + 1 : ts.row_count - 1;
+					else if (ev.mouse_y >= min_dy && ev.mouse_y < max_data_y) {
+						int data_y = ev.mouse_y - min_dy, seen = 0;
+						for (int rr = min_top; rr < ts.row_count; rr++) {
+							if (rr < ts.top_row) continue;
+							if (!tbl_row_matches_filter(&ts, rr)) continue;
+							if (seen == data_y) { target_r = rr; break; }
+							seen++;
+						}
 					}
 					if (target_r >= 0 && target_r < ts.row_count) {
-						int same = (target_r == ts.cur_row && clicked_c == ts.cur_col);
-						ts.cur_row = target_r;
-						ts.cur_col = clicked_c;
-						ev.action = (ev.action == ACT_MOUSE_DBL || same) ? ACT_ENTER : ACT_NONE;
+						if (!is_drag && ev.mouse_x < 6) {
+							if (!ext_mod || !ts.sel_active) { ts.sel_anchor_r = target_r; ts.sel_anchor_c = 0; }
+							ts.sel_active = 1; ts.cur_row = target_r; ts.cur_col = ts.max_cols - 1; ev.action = ACT_NONE;
+						} else if (is_drag || ext_mod) {
+							if (!ts.sel_active) { ts.sel_anchor_r = ts.cur_row; ts.sel_anchor_c = ts.cur_col; }
+							ts.sel_active = 1; ts.cur_row = target_r; ts.cur_col = clicked_c; ev.action = ACT_NONE;
+						} else {
+							int same = (target_r == ts.cur_row && clicked_c == ts.cur_col);
+							ts.sel_active = 0; ts.sel_anchor_r = target_r; ts.sel_anchor_c = clicked_c;
+							ts.cur_row = target_r; ts.cur_col = clicked_c;
+							ev.action = (ev.action == ACT_MOUSE_DBL || same) ? ACT_ENTER : ACT_NONE;
+						}
 					} else ev.action = ACT_NONE;
-				} else ev.action = ACT_NONE;
+				}
 			} else ev.action = ACT_NONE;
 		}
+		if (ev.action == ACT_ESC && ts.sel_active) { ts.sel_active = 0; continue; }
 		if (ev.action == ACT_ESC && ts.filter_query[0]) { ts.filter_query[0] = 0; ui_set_status_toast("Filter cleared", 2, 12); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard unsaved table changes?")) continue; break; }
 		if (ev.action == ACT_F4) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard table changes and open in Text Editor?")) continue; open_text_ed = 1; break; }
@@ -980,14 +1134,25 @@ void ui_table_file(const char *filepath) {
 			}
 		} else if (ev.action == ACT_F12 || ev.action == ACT_CTRL_I) {
 			tbl_show_col_stats(&ts);
+		} else if (ev.action == ACT_CTRL_A) {
+			int min_r = (ts.sel_active && ts.sel_anchor_r == (ts.has_header ? 1 : 0)) ? 0 : (ts.has_header ? 1 : 0);
+			ts.sel_active = 1; ts.sel_anchor_r = min_r; ts.sel_anchor_c = 0;
+			ts.cur_row = ts.row_count - 1; ts.cur_col = ts.max_cols - 1;
+		} else if (ev.action == ACT_ALT_CHAR && (ev.ch == L'c' || ev.ch == L'C' || ev.ch == L'с' || ev.ch == L'С')) {
+			tbl_clipboard_menu(&ts);
 		} else if (ev.action == ACT_CTRL_C) {
-			clipboard_copy(tbl_get_cell(&ts, ts.cur_row, ts.cur_col));
-			ui_set_status_toast("Cell copied to clipboard", 2, 12);
-		} else if (ev.action == ACT_CTRL_V) {
-			char pbuf[2048] = "";
-			size_t plen = clipboard_paste_raw(pbuf, sizeof(pbuf));
-			while (plen > 0 && (pbuf[plen - 1] == 10 || pbuf[plen - 1] == 13)) pbuf[--plen] = 0;
-			if (plen > 0) { tbl_push_undo(&ts); tbl_set_cell(&ts, ts.cur_row, ts.cur_col, pbuf); ui_set_status_toast("Pasted into cell", 2, 12); }
+			int r1, c1, r2, c2; tbl_sel_bounds(&ts, &r1, &c1, &r2, &c2);
+			tbl_copy_range(&ts, r1, c1, r2, c2, ts.sel_active ? "block" : "cell");
+		} else if (ev.action == ACT_CTRL_X) {
+			int r1, c1, r2, c2; tbl_sel_bounds(&ts, &r1, &c1, &r2, &c2);
+			tbl_copy_range(&ts, r1, c1, r2, c2, ts.sel_active ? "block" : "cell");
+			tbl_clear_range(&ts, r1, c1, r2, c2); ts.sel_active = 0;
+		} else if (ev.action == ACT_DELETE) {
+			int r1, c1, r2, c2; tbl_sel_bounds(&ts, &r1, &c1, &r2, &c2);
+			tbl_clear_range(&ts, r1, c1, r2, c2); ts.sel_active = 0;
+			ui_set_status_toast("Cleared", 2, 12);
+		} else if (ev.action == ACT_CTRL_V || ev.action == ACT_SHIFT_INSERT) {
+			tbl_paste_tsv(&ts, 0);
 		} else if (ev.action == ACT_CTRL_Z) {
 			if (tbl_pop_undo(&ts)) ui_set_status_toast("Undo", 2, 12);
 		} else if (ev.action == ACT_CTRL_R) {
@@ -996,21 +1161,33 @@ void ui_table_file(const char *filepath) {
 			char ebuf[2048], tbuf[64]; snprintf(ebuf, sizeof(ebuf), "%s", tbl_get_cell(&ts, ts.cur_row, ts.cur_col));
 			snprintf(tbuf, sizeof(tbuf), "Edit Cell [R%d:C%d]", ts.cur_row + 1, ts.cur_col + 1);
 			if (ui_input(tbuf, "Cell value:", ebuf, sizeof(ebuf))) { tbl_push_undo(&ts); tbl_set_cell(&ts, ts.cur_row, ts.cur_col, ebuf); }
+		} else if (ev.action == ACT_SHIFT_UP || ev.action == ACT_SHIFT_DOWN || ev.action == ACT_SHIFT_LEFT || ev.action == ACT_SHIFT_RIGHT) {
+			if (!ts.sel_active) { ts.sel_active = 1; ts.sel_anchor_r = ts.cur_row; ts.sel_anchor_c = ts.cur_col; }
+			if (ev.action == ACT_SHIFT_UP) {
+				if (!ts.filter_query[0]) ts.cur_row--;
+				else { for (int rr = ts.cur_row - 1; rr >= 0; rr--) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; break; } }
+			} else if (ev.action == ACT_SHIFT_DOWN) {
+				if (!ts.filter_query[0]) ts.cur_row++;
+				else { for (int rr = ts.cur_row + 1; rr < ts.row_count; rr++) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; break; } }
+			} else if (ev.action == ACT_SHIFT_LEFT) ts.cur_col--;
+			else if (ev.action == ACT_SHIFT_RIGHT) ts.cur_col++;
 		} else if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) {
+			ts.sel_active = 0;
 			if (!ts.filter_query[0]) ts.cur_row--;
 			else { for (int rr = ts.cur_row - 1; rr >= 0; rr--) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; break; } }
 		} else if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) {
+			ts.sel_active = 0;
 			if (!ts.filter_query[0]) ts.cur_row++;
 			else { for (int rr = ts.cur_row + 1; rr < ts.row_count; rr++) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; break; } }
 		}
-		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) ts.cur_col--;
-		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) ts.cur_col++;
-		else if (ev.action == ACT_HOME) ts.cur_col = 0;
-		else if (ev.action == ACT_END) ts.cur_col = ts.max_cols - 1;
-		else if (ev.action == ACT_CTRL_HOME) { ts.cur_row = 0; ts.cur_col = 0; }
-		else if (ev.action == ACT_CTRL_END) ts.cur_row = ts.row_count - 1;
-		else if (ev.action == ACT_PGUP) ts.cur_row -= vis_rows;
-		else if (ev.action == ACT_PGDN) ts.cur_row += vis_rows;
+		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) { ts.sel_active = 0; ts.cur_col--; }
+		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) { ts.sel_active = 0; ts.cur_col++; }
+		else if (ev.action == ACT_HOME) { ts.sel_active = 0; ts.cur_col = 0; }
+		else if (ev.action == ACT_END) { ts.sel_active = 0; ts.cur_col = ts.max_cols - 1; }
+		else if (ev.action == ACT_CTRL_HOME) { ts.sel_active = 0; ts.cur_row = 0; ts.cur_col = 0; }
+		else if (ev.action == ACT_CTRL_END) { ts.sel_active = 0; ts.cur_row = ts.row_count - 1; }
+		else if (ev.action == ACT_PGUP) { ts.sel_active = 0; ts.cur_row -= vis_rows; }
+		else if (ev.action == ACT_PGDN) { ts.sel_active = 0; ts.cur_row += vis_rows; }
 	}
 	char fp_copy[MAX_PATH * 2]; snprintf(fp_copy, sizeof(fp_copy), "%s", ts.filepath);
 	tbl_clear_undo(&ts); tbl_free(&ts); clearok(stdscr, TRUE); touchwin(stdscr);

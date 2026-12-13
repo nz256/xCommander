@@ -24,7 +24,7 @@ static struct termios g_orig_termios;
 static int g_has_orig_termios = 0;
 
 void input_set_mouse(int enable) {
-	const char *seq = enable ? "\033[?1000;1006h" : "\033[?1000;1006l";
+	const char *seq = enable ? "\033[?1000;1002;1006h" : "\033[?1000;1002;1006l";
 	ssize_t w = write(STDOUT_FILENO, seq, strlen(seq));
 	(void)w;
 }
@@ -47,7 +47,7 @@ void input_enable_raw(void) {
 		tcsetattr(STDIN_FILENO, TCSANOW, &t);
 	}
 	g_mod_ctrl = 0; g_mod_alt = 0; g_mod_shift = 0;
-	const char *on = "\033[=31u\033[>31u\033[?1l\033>\033[?1000;1006h\033[?1004h";
+	const char *on = "\033[=31u\033[>31u\033[?1l\033>\033[?1000;1002;1006h\033[?1004h";
 	int tfd = open("/dev/tty", O_WRONLY);
 	ssize_t w = write(tfd >= 0 ? tfd : STDOUT_FILENO, on, strlen(on));
 	if (tfd >= 0) close(tfd);
@@ -56,7 +56,7 @@ void input_enable_raw(void) {
 
 void input_restore_sane(void) {
 	fflush(stdout);
-	const char *off = "\033[?1004l\033[?1000;1006l\033[?1l\033>\033[<u\033[<u\033[<u\033[?1049h\033[<u\033[<u\033[=0u\033[?1049l\033[<u\033[<u\033[=0u\033[>4;0m";
+	const char *off = "\033[?1004l\033[?1000;1002;1006l\033[?1l\033>\033[<u\033[<u\033[<u\033[?1049h\033[<u\033[<u\033[=0u\033[?1049l\033[<u\033[<u\033[=0u\033[>4;0m";
 	int tfd = open("/dev/tty", O_WRONLY);
 	ssize_t w = write(tfd >= 0 ? tfd : STDOUT_FILENO, off, strlen(off));
 	if (tfd >= 0) close(tfd);
@@ -508,11 +508,14 @@ static InputEvent input_read_impl(void) {
 					if (sscanf(seq + 1, "%d;%d;%d", &btn, &mx, &my) == 3 && kind == 'M') {
 						ev.mouse_x = mx - 1;
 						ev.mouse_y = my - 1;
+						g_mod_shift = (btn & 4) ? 1 : 0;
+						g_mod_alt = (btn & 8) ? 1 : 0;
+						g_mod_ctrl = (btn & 16) ? 1 : 0;
 						int base_btn = btn & 3;
 						if (btn & 64) {
 							ev.action = (base_btn == 0) ? ACT_MOUSE_WHEEL_UP : ACT_MOUSE_WHEEL_DOWN;
 						} else if (base_btn == 0) {
-							ev.action = ACT_MOUSE_LEFT;
+							ev.action = (btn & 32) ? ACT_MOUSE_DRAG : ACT_MOUSE_LEFT;
 						} else if (base_btn == 2) {
 							ev.action = ACT_MOUSE_RIGHT;
 						}
