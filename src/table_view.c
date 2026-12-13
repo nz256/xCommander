@@ -314,8 +314,229 @@ static void tbl_init_new_dialog(TableState *ts) {
 	tbl_recalc_widths(ts);
 }
 
+static void tbl_sanitize_tag(const char *in, char *out, size_t out_sz) {
+	size_t j = 0;
+	for (size_t i = 0; in && in[i] && j + 1 < out_sz; i++) {
+		unsigned char c = (unsigned char)in[i];
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') out[j++] = (char)c;
+		else if (c >= 0x80) out[j++] = (char)c;
+		else out[j++] = '_';
+	}
+	if (j == 0 && out_sz > 5) { memcpy(out, "table", 5); j = 5; }
+	out[j] = 0;
+}
+
+static void tbl_make_import_path(const char *src_path, const char *sub, char *out, size_t out_sz) {
+	const char *sl = strrchr(src_path, '/');
+	const char *base = sl ? (sl + 1) : src_path;
+	char stem[128], clean_stem[128], clean_sub[64] = "";
+	snprintf(stem, sizeof(stem), "%s", base);
+	char *dot = strrchr(stem, '.');
+	if (dot && dot != stem) *dot = 0;
+	tbl_sanitize_tag(stem, clean_stem, sizeof(clean_stem));
+	if (sub && sub[0]) {
+		tbl_sanitize_tag(sub, clean_sub, sizeof(clean_sub));
+		snprintf(out, out_sz, "/tmp/xc_import_%s_%s.csv", clean_stem, clean_sub);
+	} else {
+		snprintf(out, out_sz, "/tmp/xc_import_%s.csv", clean_stem);
+	}
+}
+
+static int tbl_check_cached_import(const char *tmp_csv) {
+	FILE *f = fopen(tmp_csv, "rb");
+	if (!f) return 0;
+	fseek(f, 0, SEEK_END); long sz = ftell(f); fclose(f);
+	if (sz <= 0) return 0;
+	char item1[256];
+	const char *bn = strrchr(tmp_csv, '/'); bn = bn ? (bn + 1) : tmp_csv;
+	snprintf(item1, sizeof(item1), "1. Open cached /tmp/%s", bn);
+	const char *items[2] = { item1, "2. Re-import from source file" };
+	char picked[64] = "";
+	if (!ui_dialog_menu("Previous Import Found", items, 2, picked, sizeof(picked))) return -1;
+	return (picked[0] == '1') ? 1 : 0;
+}
+
+static int tbl_is_sqlite(const char *path) {
+	const char *dot = strrchr(path, '.');
+	if (dot && (!strcasecmp(dot, ".sqlite") || !strcasecmp(dot, ".sqlite3") || !strcasecmp(dot, ".db"))) return 1;
+	FILE *f = fopen(path, "rb");
+	if (!f) return 0;
+	char hdr[16] = {0};
+	size_t n = fread(hdr, 1, 15, f); fclose(f);
+	return (n == 15 && memcmp(hdr, "SQLite format 3", 15) == 0);
+}
+
+static int tbl_pick_numbered_item(const char *title, char **raw_items, int count, char *out, size_t out_sz) {
+	char **disp = calloc((size_t)count, sizeof(char *));
+	if (!disp) return 0;
+	for (int i = 0; i < count; i++) {
+		char buf[300];
+		if (i < 9) snprintf(buf, sizeof(buf), "%d. %s", i + 1, raw_items[i]);
+		else if (i == 9) snprintf(buf, sizeof(buf), "0. %s", raw_items[i]);
+		else if (i < 36) snprintf(buf, sizeof(buf), "%c. %s", 'A' + (i - 10), raw_items[i]);
+		else snprintf(buf, sizeof(buf), "%s", raw_items[i]);
+		disp[i] = strdup(buf);
+	}
+	char picked[300] = "";
+	int ok = ui_dialog_menu(title, (const char **)disp, count, picked, sizeof(picked));
+	for (int i = 0; i < count; i++) free(disp[i]);
+	free(disp);
+	if (!ok) return 0;
+	const char *p = strstr(picked, ". ");
+	snprintf(out, out_sz, "%s", p ? (p + 2) : picked);
+	return 1;
+}
+
+static int tbl_import_sqlite(const char *src_path, char *out_csv, size_t out_sz) {
+	char cmd[MAX_PATH * 3 + 128];
+	snprintf(cmd, sizeof(cmd), "sqlite3 \"%s\" \"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%%' ORDER BY name;\" 2>/dev/null", src_path);
+	FILE *pp = popen(cmd, "r");
+	if (!pp) return 0;
+	char *tables[128]; int tcnt = 0; char line[256];
+	while (tcnt < 128 && fgets(line, sizeof(line), pp)) {
+		size_t l = strlen(line);
+		while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r')) line[--l] = 0;
+		if (l > 0) tables[tcnt++] = strdup(line);
+	}
+	pclose(pp);
+	if (tcnt == 0) return 0;
+	char chosen[256];
+	if (tcnt == 1) snprintf(chosen, sizeof(chosen), "%s", tables[0]);
+	else if (!tbl_pick_numbered_item("SQLite: Select Table", tables, tcnt, chosen, sizeof(chosen))) {
+		for (int i = 0; i < tcnt; i++) free(tables[i]);
+		return -1;
+	}
+	for (int i = 0; i < tcnt; i++) free(tables[i]);
+	tbl_make_import_path(src_path, chosen, out_csv, out_sz);
+	int cached = tbl_check_cached_import(out_csv);
+	if (cached != 0) return cached;
+	snprintf(cmd, sizeof(cmd), "sqlite3 -header -csv \"%s\" \"SELECT * FROM \\\"%s\\\";\" > \"%s\" 2>/dev/null", src_path, chosen, out_csv);
+	if (system(cmd) != 0) return 0;
+	FILE *chk = fopen(out_csv, "rb");
+	if (!chk) return 0;
+	fseek(chk, 0, SEEK_END); long sz = ftell(chk); fclose(chk);
+	return (sz > 0) ? 1 : 0;
+}
+
+static int tbl_import_office_or_json(const char *src_path, const char *ext, char *out_csv, size_t out_sz) {
+	int is_sheet = (!strcasecmp(ext, ".xlsx") || !strcasecmp(ext, ".xls") || !strcasecmp(ext, ".ods"));
+	int is_json = (!strcasecmp(ext, ".json") || !strcasecmp(ext, ".jsonl") || !strcasecmp(ext, ".ndjson"));
+	if (!is_sheet && !is_json) return 0;
+	char chosen_sheet[256] = "";
+	if (is_sheet) {
+		char lcmd[MAX_PATH * 3 + 1024];
+		snprintf(lcmd, sizeof(lcmd), "python3 -c 'import sys,os,subprocess,zipfile,xml.etree.ElementTree as ET; p=sys.argv[1]; tmp=\"\";\nif not zipfile.is_zipfile(p): tmp=f\"/tmp/xc_probe_{os.getpid()}.xlsx\"; subprocess.run([\"ssconvert\",p,tmp],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); p=tmp\ntry:\n z=zipfile.ZipFile(p); names=z.namelist();\n if \"xl/workbook.xml\" in names: r=ET.fromstring(z.read(\"xl/workbook.xml\")); print(\"\\n\".join(e.attrib[\"name\"] for e in r.iter() if e.tag.endswith(\"}sheet\") and \"name\" in e.attrib))\n elif \"content.xml\" in names: r=ET.fromstring(z.read(\"content.xml\")); print(\"\\n\".join(v for e in r.iter() if e.tag.endswith(\"}table\") for k,v in e.attrib.items() if k.endswith(\"}name\")))\nfinally:\n if tmp and os.path.exists(tmp): os.remove(tmp)' \"%s\" 2>/dev/null", src_path);
+		FILE *pp = popen(lcmd, "r");
+		char *sheets[128]; int scnt = 0; char line[256];
+		while (pp && scnt < 128 && fgets(line, sizeof(line), pp)) {
+			size_t l = strlen(line); while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r')) line[--l] = 0;
+			if (l > 0) sheets[scnt++] = strdup(line);
+		}
+		if (pp) pclose(pp);
+		if (scnt > 1 && !tbl_pick_numbered_item("Select Sheet", sheets, scnt, chosen_sheet, sizeof(chosen_sheet))) {
+			for (int i = 0; i < scnt; i++) free(sheets[i]);
+			return -1;
+		} else if (scnt == 1) snprintf(chosen_sheet, sizeof(chosen_sheet), "%s", sheets[0]);
+		for (int i = 0; i < scnt; i++) free(sheets[i]);
+	}
+	tbl_make_import_path(src_path, chosen_sheet, out_csv, out_sz);
+	int cached = tbl_check_cached_import(out_csv);
+	if (cached != 0) return cached;
+	int h, w; getmaxyx(stdscr, h, w);
+	attrset(COLOR_PAIR(6)); mvprintw(h / 2, (w - 22) / 2, " Importing file... "); refresh();
+	char cmd[MAX_PATH * 4 + 768];
+	if (is_sheet) {
+		if (chosen_sheet[0]) {
+			snprintf(cmd, sizeof(cmd), "ssconvert -O \"sheet='%s'\" \"%s\" \"%s\" >/dev/null 2>&1 || ssconvert \"%s\" \"%s\" >/dev/null 2>&1 || libreoffice --headless --convert-to csv --outdir /tmp \"%s\" >/dev/null 2>&1", chosen_sheet, src_path, out_csv, src_path, out_csv, src_path);
+		} else {
+			snprintf(cmd, sizeof(cmd), "ssconvert \"%s\" \"%s\" >/dev/null 2>&1 || libreoffice --headless --convert-to csv --outdir /tmp \"%s\" >/dev/null 2>&1", src_path, out_csv, src_path);
+		}
+	} else {
+		snprintf(cmd, sizeof(cmd), "python3 -c 'import sys,json,csv; raw=open(sys.argv[1],encoding=\"utf-8-sig\").read().strip(); data=json.loads(raw) if raw.startswith(\"[\") or raw.startswith(\"{\") else [json.loads(l) for l in raw.splitlines() if l.strip()]; data=[data] if isinstance(data,dict) else data; keys=list(dict.fromkeys(k for r in data if isinstance(r,dict) for k in r)); w=csv.DictWriter(open(sys.argv[2],\"w\",newline=\"\",encoding=\"utf-8\"),fieldnames=keys); w.writeheader(); [w.writerow(r) for r in data if isinstance(r,dict)]' \"%s\" \"%s\" 2>/dev/null", src_path, out_csv);
+	}
+	if (system(cmd) != 0) {}
+	FILE *chk = fopen(out_csv, "rb");
+	if (!chk && is_sheet) {
+		const char *sl = strrchr(src_path, '/'); const char *bn = sl ? (sl + 1) : src_path;
+		char lo_out[MAX_PATH * 2]; snprintf(lo_out, sizeof(lo_out), "/tmp/%s", bn);
+		char *d = strrchr(lo_out, '.'); if (d) strcpy(d, ".csv");
+		rename(lo_out, out_csv);
+		chk = fopen(out_csv, "rb");
+	}
+	if (!chk) return 0;
+	fseek(chk, 0, SEEK_END); long sz = ftell(chk); fclose(chk);
+	return (sz > 0) ? 1 : 0;
+}
+
+static int tbl_import_whitespace(const char *src_path, char *out_csv, size_t out_sz) {
+	FILE *f = fopen(src_path, "rb");
+	if (!f) return 0;
+	char buf[4096]; size_t n = fread(buf, 1, sizeof(buf) - 1, f); fclose(f);
+	if (n == 0) return 0;
+	buf[n] = 0;
+	for (size_t i = 0; i < n; i++) {
+		unsigned char c = (unsigned char)buf[i];
+		if (c == 0) return 0;
+		if (c == ',' || c == ';' || c == '\t' || c == '|') return 0;
+	}
+	int any_sp_lines = 0, lines_checked = 0;
+	char *p = buf;
+	while (*p && lines_checked < 25) {
+		char *nl = strchr(p, '\n');
+		if (nl) *nl = 0;
+		while (*p == ' ' || *p == '\r') p++;
+		if (*p) {
+			lines_checked++;
+			if (strchr(p, ' ')) any_sp_lines++;
+		}
+		p = nl ? (nl + 1) : (p + strlen(p));
+	}
+	if (lines_checked < 2 || any_sp_lines < 2) return 0;
+	const char *items[3] = {
+		"1. Split by 2+ spaces (aligned columns)",
+		"2. Split by any spaces (words)",
+		"3. Open as single column (no split)"
+	};
+	char picked[64] = "";
+	if (!ui_dialog_menu("Whitespace Table Detected", items, 3, picked, sizeof(picked))) return -1;
+	if (picked[0] == '3') return 0;
+	int mode2 = (picked[0] == '1');
+	tbl_make_import_path(src_path, mode2 ? "ws2" : "ws1", out_csv, out_sz);
+	char cmd[MAX_PATH * 3 + 512];
+	snprintf(cmd, sizeof(cmd), "python3 -c 'import sys,re,csv; pat=r\" {2,}\" if sys.argv[3]==\"1\" else r\" +\"; w=csv.writer(open(sys.argv[2],\"w\",newline=\"\",encoding=\"utf-8\"),delimiter=\";\"); [w.writerow(re.split(pat,l.strip())) for l in open(sys.argv[1],errors=\"replace\") if l.strip()]' \"%s\" \"%s\" \"%d\" 2>/dev/null", src_path, out_csv, mode2 ? 1 : 0);
+	if (system(cmd) != 0) {}
+	FILE *chk = fopen(out_csv, "rb");
+	if (!chk) return 0;
+	fseek(chk, 0, SEEK_END); long sz = ftell(chk); fclose(chk);
+	return (sz > 0) ? 1 : 0;
+}
+
+static int tbl_try_import(const char *src_path, char *out_csv, size_t out_sz) {
+	if (!src_path || !src_path[0]) return 0;
+	if (tbl_is_sqlite(src_path)) return tbl_import_sqlite(src_path, out_csv, out_sz);
+	const char *dot = strrchr(src_path, '.');
+	if (dot && dot[1]) {
+		int rc = tbl_import_office_or_json(src_path, dot, out_csv, out_sz);
+		if (rc != 0) return rc;
+	}
+	return tbl_import_whitespace(src_path, out_csv, out_sz);
+}
+
 static int tbl_load_file(TableState *ts, const char *filepath, int keep_delim, int keep_enc) {
-	if (!keep_enc) snprintf(ts->filepath, sizeof(ts->filepath), "%s", filepath ? filepath : "");
+	if (!keep_enc) {
+		snprintf(ts->filepath, sizeof(ts->filepath), "%s", filepath ? filepath : "");
+		if (!keep_delim) {
+			char imp_csv[MAX_PATH * 2] = "";
+			int irc = tbl_try_import(ts->filepath, imp_csv, sizeof(imp_csv));
+			if (irc < 0) return -1;
+			if (irc > 0 && imp_csv[0]) {
+				snprintf(ts->filepath, sizeof(ts->filepath), "%s", imp_csv);
+				char toast[MAX_PATH + 32];
+				snprintf(toast, sizeof(toast), "Imported -> %s", imp_csv);
+				ui_set_status_toast(toast, 4, 12);
+			}
+		}
+	}
 	FILE *f = fopen(ts->filepath, "rb");
 	if (!f) { tbl_parse_text(ts, "", 0); return 0; }
 	fseek(f, 0, SEEK_END); long fsz = ftell(f); fseek(f, 0, SEEK_SET);
@@ -331,6 +552,76 @@ static int tbl_load_file(TableState *ts, const char *filepath, int keep_delim, i
 	if (!keep_delim || !ts->delim) ts->delim = tbl_detect_delim(raw, n);
 	tbl_parse_text(ts, raw, n);
 	free(raw);
+	return 1;
+}
+
+static const char *tbl_get_cell(const TableState *ts, int r, int c);
+
+static int tbl_write_csv_box(const TableState *ts, const char *path, int only_filtered, int r1, int c1, int r2, int c2, int force_utf8) {
+	FILE *f = fopen(path, "wb");
+	if (!f) return 0;
+	if (!force_utf8 && strcasecmp(ts->encoding, "UTF-8-BOM") == 0) fwrite("\xEF\xBB\xBF", 1, 3, f);
+	const char *senc = (!force_utf8 && ts->encoding[0] && strcasecmp(ts->encoding, "UTF-8-BOM") != 0) ? ts->encoding : "UTF-8";
+	char del = force_utf8 ? ',' : ts->delim;
+	for (int r = r1; r <= r2 && r < ts->row_count; r++) {
+		if (only_filtered && r1 != r2 && !tbl_row_matches_filter(ts, r)) continue;
+		for (int col = c1; col <= c2 && col < ts->max_cols; col++) {
+			const char *val = tbl_get_cell(ts, r, col);
+			int need_q = (strchr(val, del) || strchr(val, 34) || strchr(val, 10) || strchr(val, 13));
+			size_t vlen = strlen(val);
+			char *esc = malloc(vlen * 2 + 4);
+			size_t ep = 0;
+			if (need_q) esc[ep++] = 34;
+			for (size_t i = 0; i < vlen; i++) { if (val[i] == 34) esc[ep++] = 34; esc[ep++] = val[i]; }
+			if (need_q) esc[ep++] = 34;
+			esc[ep] = 0;
+			if (strcasecmp(senc, "UTF-8") != 0) {
+				char *ob = NULL; size_t ol = 0;
+				if (encoding_convert("UTF-8", senc, esc, ep, &ob, &ol)) { fwrite(ob, 1, ol, f); free(ob); }
+				else fwrite(esc, 1, ep, f);
+			} else fwrite(esc, 1, ep, f);
+			free(esc);
+			if (col < c2 && col + 1 < ts->max_cols) fputc(del, f);
+		}
+		fputc(10, f);
+	}
+	fclose(f);
+	return 1;
+}
+
+static int tbl_export_md_html(const TableState *ts, const char *path, int is_html, int only_filtered, int r1, int c1, int r2, int c2) {
+	FILE *f = fopen(path, "wb");
+	if (!f) return 0;
+	if (is_html) fputs("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>table{border-collapse:collapse;font-family:sans-serif}th,td{border:1px solid #999;padding:4px 8px}th{background:#eee}</style></head><body><table>\n", f);
+	int printed = 0;
+	for (int r = r1; r <= r2 && r < ts->row_count; r++) {
+		if (only_filtered && r1 != r2 && !tbl_row_matches_filter(ts, r)) continue;
+		int is_hdr = (ts->has_header && printed == 0 && r == r1);
+		if (is_html) fputs(is_hdr ? "<thead><tr>" : "<tr>", f);
+		else fputs("| ", f);
+		for (int c = c1; c <= c2 && c < ts->max_cols; c++) {
+			const char *v = tbl_get_cell(ts, r, c);
+			if (is_html) {
+				fputs(is_hdr ? "<th>" : "<td>", f);
+				for (const char *p = v; *p; p++) {
+					if (*p == '&') fputs("&amp;", f); else if (*p == '<') fputs("&lt;", f); else if (*p == '>') fputs("&gt;", f); else fputc(*p, f);
+				}
+				fputs(is_hdr ? "</th>" : "</td>", f);
+			} else {
+				for (const char *p = v; *p; p++) { if (*p == '|') fputs("\\|", f); else if (*p == '\n' || *p == '\r') fputc(' ', f); else fputc(*p, f); }
+				fputs(c < c2 ? " | " : " |\n", f);
+			}
+		}
+		if (is_html) fputs(is_hdr ? "</tr></thead><tbody>\n" : "</tr>\n", f);
+		else if (printed == 0) {
+			fputs("|", f);
+			for (int c = c1; c <= c2 && c < ts->max_cols; c++) fputs(" --- |", f);
+			fputc('\n', f);
+		}
+		printed++;
+	}
+	if (is_html) fputs("</tbody></table></body></html>\n", f);
+	fclose(f);
 	return 1;
 }
 
@@ -666,6 +957,7 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 		} else if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
 			labels[6] = "Replace";
 		} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
+			labels[1] = "Export";
 			labels[7] = "Goto";
 		}
 	}
@@ -978,9 +1270,92 @@ static void tbl_goto_dialog(TableState *ts) {
 	}
 }
 
+static int tbl_export_smart(TableState *ts, const char *preset_ext) {
+	int use_block = 0, r1 = 0, c1 = 0, r2 = ts->row_count - 1, c2 = ts->max_cols - 1;
+	if (ts->sel_active) {
+		tbl_sel_bounds(ts, &r1, &c1, &r2, &c2);
+		char bitem[96]; snprintf(bitem, sizeof(bitem), "2. Selected block only (%dx%d)", r2 - r1 + 1, c2 - c1 + 1);
+		const char *sc[2] = { ts->filter_query[0] ? "1. Filtered rows" : "1. Entire table", bitem };
+		char sp[64] = "";
+		if (!ui_dialog_menu("Export Scope", sc, 2, sp, sizeof(sp))) return 0;
+		use_block = (sp[0] == '2');
+		if (!use_block) { r1 = 0; c1 = 0; r2 = ts->row_count - 1; c2 = ts->max_cols - 1; }
+	}
+	char npath[MAX_PATH * 2];
+	snprintf(npath, sizeof(npath), "%s", ts->filepath);
+	if (preset_ext && preset_ext[0]) {
+		char *dot = strrchr(npath, '.');
+		if (dot && dot > strrchr(npath, '/')) *dot = 0;
+		strncat(npath, preset_ext, sizeof(npath) - strlen(npath) - 1);
+	}
+	const char *title = use_block ? "Export Block As (Shift+F2 / Alt+F2)" : (ts->filter_query[0] ? "Export Filtered As (Shift+F2)" : "Export / Save As (Shift+F2)");
+	if (!ui_input(title, "Target path (.csv/.tsv/.xlsx/.ods/.json/.md/.html/.db):", npath, sizeof(npath)) || !npath[0]) return 0;
+	const char *dot = strrchr(npath, '.');
+	int f_only = (!use_block && ts->filter_query[0] != 0) ? 1 : 0;
+	if (dot && (!strcasecmp(dot, ".md") || !strcasecmp(dot, ".html") || !strcasecmp(dot, ".htm"))) {
+		int ok = tbl_export_md_html(ts, npath, strcasecmp(dot, ".md") != 0, f_only, r1, c1, r2, c2);
+		if (ok) ui_set_status_toast("Exported successfully", 3, 12); else ui_message("Export Error", "Failed to write file");
+		return ok;
+	}
+	if (dot && (!strcasecmp(dot, ".xlsx") || !strcasecmp(dot, ".xls") || !strcasecmp(dot, ".ods") ||
+	            !strcasecmp(dot, ".json") || !strcasecmp(dot, ".jsonl") || !strcasecmp(dot, ".sqlite") || !strcasecmp(dot, ".sqlite3") || !strcasecmp(dot, ".db"))) {
+		char tmp_csv[64]; snprintf(tmp_csv, sizeof(tmp_csv), "/tmp/xc_exp_%d.csv", (int)getpid());
+		if (!tbl_write_csv_box(ts, tmp_csv, f_only, r1, c1, r2, c2, 1)) return 0;
+		char cmd[MAX_PATH * 4 + 768];
+		if (!strcasecmp(dot, ".xlsx") || !strcasecmp(dot, ".xls") || !strcasecmp(dot, ".ods")) {
+			snprintf(cmd, sizeof(cmd), "ssconvert \"%s\" \"%s\" >/dev/null 2>&1", tmp_csv, npath);
+			if (system(cmd) != 0) {}
+		} else if (!strcasecmp(dot, ".json") || !strcasecmp(dot, ".jsonl")) {
+			int is_jl = !strcasecmp(dot, ".jsonl");
+			snprintf(cmd, sizeof(cmd), "python3 -c 'import sys,csv,json; rows=list(csv.reader(open(sys.argv[1],encoding=\"utf-8\"))); hdr=rows[0] if (rows and sys.argv[3]==\"1\") else [f\"col{i+1}\" for i in range(len(rows[0]) if rows else 0)]; data=[dict(zip(hdr,r)) for r in (rows[1:] if sys.argv[3]==\"1\" else rows)]; f=open(sys.argv[2],\"w\",encoding=\"utf-8\"); f.write(\"\\n\".join(json.dumps(x,ensure_ascii=False) for x in data) if sys.argv[4]==\"1\" else json.dumps(data,ensure_ascii=False,indent=2))' \"%s\" \"%s\" \"%d\" \"%d\" 2>/dev/null", tmp_csv, npath, ts->has_header ? 1 : 0, is_jl ? 1 : 0);
+			if (system(cmd) != 0) {}
+		} else {
+			char tname[64] = "data";
+			if (!ui_input("SQLite Export", "Target table name:", tname, sizeof(tname)) || !tname[0]) { unlink(tmp_csv); return 0; }
+			snprintf(cmd, sizeof(cmd), "python3 -c 'import sys,csv,sqlite3; rows=list(csv.reader(open(sys.argv[1],encoding=\"utf-8\"))); hdr=rows[0] if (rows and sys.argv[3]==\"1\") else [f\"col{i+1}\" for i in range(len(rows[0]) if rows else 0)]; data=rows[1:] if sys.argv[3]==\"1\" else rows; con=sqlite3.connect(sys.argv[2]); cur=con.cursor(); cols=\",\".join(f\"\\\"{c}\\\" TEXT\" for c in hdr); cur.execute(f\"DROP TABLE IF EXISTS \\\"{sys.argv[4]}\\\"\"); cur.execute(f\"CREATE TABLE \\\"{sys.argv[4]}\\\" ({cols})\"); cur.executemany(f\"INSERT INTO \\\"{sys.argv[4]}\\\" VALUES ({(\",\".join(\"?\" for _ in hdr))})\", data); con.commit()' \"%s\" \"%s\" \"%d\" \"%s\" 2>/dev/null", tmp_csv, npath, ts->has_header ? 1 : 0, tname);
+			if (system(cmd) != 0) {}
+		}
+		unlink(tmp_csv);
+		FILE *chk = fopen(npath, "rb");
+		if (!chk) { ui_message("Export Error", "Failed to export file"); return 0; }
+		fseek(chk, 0, SEEK_END); long sz = ftell(chk); fclose(chk);
+		if (sz > 0) { ui_set_status_toast("Exported successfully", 3, 12); return 1; }
+		ui_message("Export Error", "Exported file is empty"); return 0;
+	}
+	if (use_block) {
+		int ok = tbl_write_csv_box(ts, npath, 0, r1, c1, r2, c2, 0);
+		if (ok) ui_set_status_toast("Block exported", 3, 12); else ui_message("Export Error", "Cannot write file");
+		return ok;
+	}
+	char old_fp[MAX_PATH * 2]; snprintf(old_fp, sizeof(old_fp), "%s", ts->filepath);
+	snprintf(ts->filepath, sizeof(ts->filepath), "%s", npath);
+	int ok = tbl_save_file_filtered(ts, f_only);
+	if (!ok || f_only) snprintf(ts->filepath, sizeof(ts->filepath), "%s", old_fp);
+	return ok;
+}
+
+static void tbl_export_menu(TableState *ts) {
+	const char *items[7] = {
+		"1. Excel (.xlsx)",
+		"2. OpenDocument (.ods)",
+		"3. JSON (.json)",
+		"4. Markdown table (.md)",
+		"5. HTML table (.html)",
+		"6. SQLite database (.db)",
+		"7. CSV / TSV (Shift+F2)"
+	};
+	char picked[64] = "";
+	if (!ui_dialog_menu("Export Table (Alt+F2)", items, 7, picked, sizeof(picked))) return;
+	const char *exts[7] = { ".xlsx", ".ods", ".json", ".md", ".html", ".db", "" };
+	int idx = picked[0] - '1';
+	if (idx >= 0 && idx < 7) tbl_export_smart(ts, exts[idx]);
+}
+
 void ui_table_file(const char *filepath) {
 	TableState ts; memset(&ts, 0, sizeof(ts)); ts.has_header = 1; ts.sort_col = -1;
-	if (!tbl_load_file(&ts, filepath, 0, 0)) { ui_message("Error", "Cannot open table file"); return; }
+	int lrc = tbl_load_file(&ts, filepath, 0, 0);
+	if (lrc < 0) return;
+	if (!lrc) { ui_message("Error", "Cannot open table file"); return; }
 	int open_text_ed = 0; curs_set(0);
 	while (1) {
 		int h, w; getmaxyx(stdscr, h, w);
@@ -1020,6 +1395,7 @@ void ui_table_file(const char *filepath) {
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 7) ev.action = ACT_SHIFT_F8;
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 10) ev.action = ACT_SHIFT_F11;
 				else if (g_mod_ctrl && !g_mod_alt && !g_mod_shift && idx == 6) ev.action = ACT_CTRL_F7;
+				else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift && idx == 1) ev.action = ACT_ALT_F2;
 				else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift && idx == 7) ev.action = ACT_ALT_F8;
 				else ev.action = ACT_NONE;
 			} else if (is_drag || (ev.mouse_y >= 1 && ev.mouse_y < max_data_y)) {
@@ -1079,15 +1455,8 @@ void ui_table_file(const char *filepath) {
 		if (ev.action == ACT_F4) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard table changes and open in Text Editor?")) continue; open_text_ed = 1; break; }
 		if (ev.action == ACT_F1) ui_table_help();
 		else if (ev.action == ACT_F2) tbl_save_file(&ts);
-		else if (ev.action == ACT_SHIFT_F2) {
-			char npath[MAX_PATH * 2]; snprintf(npath, sizeof(npath), "%s", ts.filepath);
-			if (ui_input(ts.filter_query[0] ? "Save Filtered Rows As (Shift+F2)" : "Save Table As (Shift+F2)", "Target file path:", npath, sizeof(npath)) && npath[0]) {
-				char old_fp[MAX_PATH * 2]; snprintf(old_fp, sizeof(old_fp), "%s", ts.filepath);
-				snprintf(ts.filepath, sizeof(ts.filepath), "%s", npath);
-				int f_only = (ts.filter_query[0] != 0) ? 1 : 0;
-				if (!tbl_save_file_filtered(&ts, f_only) || f_only) snprintf(ts.filepath, sizeof(ts.filepath), "%s", old_fp);
-			}
-		} else if (ev.action == ACT_CTRL_F) {
+		else if (ev.action == ACT_SHIFT_F2) tbl_export_smart(&ts, NULL);
+		else if (ev.action == ACT_ALT_F2) tbl_export_menu(&ts); else if (ev.action == ACT_CTRL_F) {
 			if (ui_input("Filter Rows (Ctrl+F)", "Substring to filter rows (empty = show all):", ts.filter_query, sizeof(ts.filter_query))) {
 				int min_r = ts.has_header ? 1 : 0;
 				if (!tbl_row_matches_filter(&ts, ts.cur_row)) {

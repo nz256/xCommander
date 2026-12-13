@@ -15,6 +15,11 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 ## 2. Automatic Detection & Display Layout
 
 * **Automatic Delimiter Detection**: Scans the first lines of the file (ignoring quoted strings) to automatically detect `,` (Comma), `;` (Semicolon), `\t` (Tab), or `|` (Pipe). Press `F5` (`Delim`) to switch delimiters manually at any time.
+* **Smart Format Import (`/tmp/xc_import_*.csv`)**: Pressing `Alt+Shift+F4` on non-CSV formats automatically converts them into a persistent `/tmp/xc_import_<name>.csv` cache (asking whether to reuse the cached import or re-import on subsequent opens):
+  * **Spreadsheets (`.xlsx`, `.xls`, `.ods`)**: Prompts to select a worksheet if the workbook has multiple sheets (`ssconvert` / `libreoffice`).
+  * **SQLite Databases (`.sqlite`, `.sqlite3`, `.db`, or SQLite header)**: Lists database tables and exports the chosen table via `sqlite3`.
+  * **JSON / JSONL (`.json`, `.jsonl`, `.ndjson`)**: Flattens arrays of objects or line-delimited JSON records into table columns.
+  * **Whitespace-Separated Text**: Detects space-aligned text tables without standard delimiters and offers splitting by `2+ spaces` (aligned columns) or `any whitespace`.
 * **Automatic Code Page Detection**: Detects `UTF-8`, `UTF-8-BOM`, `WINDOWS-1251`, `CP866`, `KOI8-R`, and other encodings on open; press `F9` (`CodePg`) to reopen or convert the file encoding.
 * **Pinned Header Row (`F3`)**: The first row is pinned at the top with a horizontal separator (`─` / `┼`) and bold styling (`Header` / `NoHdr`).
 * **Auto-Hiding Cell Preview Bar**: When the active cell text exceeds its column width or contains newlines, an extra preview bar automatically appears above the bottom F-bar showing `[R:C]` and the full text; otherwise the table uses the full terminal height.
@@ -60,7 +65,7 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `Shift+F8` | `DelCol` | Delete current column (with confirmation) |
 | `Ctrl+Shift+Left/Right` | — | Move current column or selected columns left / right |
 | `Alt+Left` / `Alt+Right` | — | Decrease / increase current column display width |
-| `F2` / `Shift+F2` | `Save` / `SaveAs` | Save table back to file (or export to a new file; if a `Ctrl+F` filter is active, `Shift+F2` exports only matching rows) |
+| `F2` / `Shift+F2` / `Alt+F2` | `Save` / `SaveAs` / `Export` | Save table back to file, or export entire table / filtered rows / selected block to `.csv`, `.tsv`, `.xlsx`, `.ods`, `.json`, `.jsonl`, `.md`, `.html`, or `.db` (auto-detected by extension in `Shift+F2` or chosen via `Alt+F2` menu) |
 
 ### Sorting, Search, Statistics & View Tools
 
