@@ -1490,6 +1490,11 @@ int ui_dialog_menu_at(const char *title, const char **items, int count, int init
 			InputEvent ev = input_read();
 			if (ev.action == ACT_ESC) { res = 0; break; }
 			if (ev.action == ACT_ENTER) { res = 1; break; }
+			if (ev.action == ACT_CHAR && ev.ch >= L'1' && ev.ch <= L'9') {
+				int idx = (int)(ev.ch - L'1');
+				if (idx < count) { sel = idx; res = 1; break; }
+			}
+			if (ev.action == ACT_CHAR && ev.ch == L'0' && count >= 10) { sel = 9; res = 1; break; }
 			if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) { if (sel > 0) sel--; continue; }
 			if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) { if (sel + 1 < count) sel++; continue; }
 			if (ev.action == ACT_HOME) { sel = 0; continue; }
@@ -1524,6 +1529,15 @@ int ui_dialog_menu_at(const char *title, const char **items, int count, int init
 				wattrset(win, (idx == sel) ? (chtype)COLOR_PAIR(2) : (chtype)(g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg));
 				mvwhline(win, 1 + r, 2, ' ', iw);
 				mvwprint_utf8(win, 1 + r, 3, iw - 2, items[idx]);
+				if (items[idx][0] >= '0' && items[idx][0] <= '9') {
+					int row_attr = (idx == sel) ? (int)COLOR_PAIR(2) : (g_dialog_warn ? (int)(COLOR_PAIR(17) | A_BOLD) : g_ui_theme.win_bg);
+					short fg, bg, ycol = (COLORS >= 16) ? 11 : COLOR_YELLOW;
+					int pid = (idx == sel) ? 89 : 88;
+					pair_content((short)PAIR_NUMBER(row_attr), &fg, &bg);
+					init_pair((short)pid, ycol, bg);
+					wattrset(win, COLOR_PAIR(pid) | A_BOLD);
+					mvwaddch(win, 1 + r, 3, (chtype)items[idx][0]);
+				}
 			}
 			wattrset(win, g_dialog_warn ? (chtype)(COLOR_PAIR(17) | A_BOLD) : (chtype)g_ui_theme.win_bg);
 			if (count > vis) mvwprintw(win, box_h - 1, box_w - 11, " %d/%d ", sel + 1, count);
@@ -1531,6 +1545,11 @@ int ui_dialog_menu_at(const char *title, const char **items, int count, int init
 			InputEvent ev = input_read();
 			if (ev.action == ACT_ESC) { res = 0; break; }
 			if (ev.action == ACT_ENTER) { res = 1; break; }
+			if (ev.action == ACT_CHAR && ev.ch >= L'1' && ev.ch <= L'9') {
+				int idx = (int)(ev.ch - L'1');
+				if (idx < count) { sel = idx; res = 1; break; }
+			}
+			if (ev.action == ACT_CHAR && ev.ch == L'0' && count >= 10) { sel = 9; res = 1; break; }
 			if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) { if (sel > 0) sel--; continue; }
 			if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) { if (sel + 1 < count) sel++; continue; }
 			if (ev.action == ACT_HOME) { sel = 0; continue; }
@@ -2973,9 +2992,10 @@ void ui_calc_help(void) {
 		"=== 1. CALCULATOR KEYS & MODES ===",
 		"  Tab / F2           Toggle between Algebraic (ALG) and RPN modes",
 		"  Enter              Evaluate expression (in RPN: push/apply to stack)",
-		"  Ctrl+J / Sh+Enter  Evaluate and insert result into caller (cmdline/editor/cell/hex)",
-		"  Ctrl+C             Copy DEC result to system clipboard",
-		"  Ctrl+H             Copy HEX result (0x...) to system clipboard",
+		"  Alt+E / Alt+I      Eval button / Insert result into caller (or Ctrl+J / Sh+Enter)",
+		"  Alt+C / Alt+Q      Copy DEC/STR result (or Ctrl+C) / Quit Calculator (or Esc)",
+		"  F5 / F6 / F7       Copy HEX / BIN / SIZE result to clipboard (F5 = Ctrl+H)",
+		"  F8 / Up / Down     Clear input & RPN stack / Switch focus between input & buttons",
 		"  F1                 Open this Calculator Help",
 		"  Esc / F10          Close Calculator",
 		"",
@@ -3364,6 +3384,7 @@ void ui_user_menu(void) {
 		if (sel >= total_items) sel = (total_items > 0) ? (total_items - 1) : 0;
 		if (sel < 0) sel = 0;
 
+		wattrset(win, COLOR_PAIR(5));
 		werase(win);
 		draw_win_box(win);
 		if (cur_menu->parent == NULL) {
@@ -3384,40 +3405,33 @@ void ui_user_menu(void) {
 		} else {
 			for (int i = 0; i < vis && (top + i) < total_items; i++) {
 				int idx = top + i;
-				char disp[180];
+				char disp[180], hk_ch = 0;
 				if (has_back && idx == 0) {
 					snprintf(disp, sizeof(disp), ".. (Back)");
 				} else {
 					MenuNode *node = cur_menu->children[idx - has_back];
 					const char *mark = node->is_submenu ? " [>]" : "";
-					if (node->hotkey) snprintf(disp, sizeof(disp), "%c. %s%s", node->hotkey, node->title, mark);
+					if (node->hotkey) { hk_ch = node->hotkey; snprintf(disp, sizeof(disp), "%c. %s%s", node->hotkey, node->title, mark); }
 					else snprintf(disp, sizeof(disp), "   %s%s", node->title, mark);
 				}
-				wattron(win, idx == sel ? COLOR_PAIR(2) : COLOR_PAIR(5));
+				int row_pair = (idx == sel) ? 2 : 5;
+				wattrset(win, COLOR_PAIR(row_pair));
 				mvwhline(win, 2 + i, 2, ' ', box_w - 4);
 				mvwprint_utf8(win, 2 + i, 3, box_w - 6, disp);
-				wattroff(win, idx == sel ? COLOR_PAIR(2) : COLOR_PAIR(5));
+				if (hk_ch) {
+					short fg, bg, ycol = (COLORS >= 16) ? 11 : COLOR_YELLOW;
+					int pid = (idx == sel) ? 89 : 88;
+					pair_content((short)row_pair, &fg, &bg);
+					init_pair((short)pid, ycol, bg);
+					wattrset(win, COLOR_PAIR(pid) | A_BOLD);
+					mvwaddch(win, 2 + i, 3, (chtype)(unsigned char)hk_ch);
+				}
 			}
 		}
 
-		const char *b_run  = "[ Run ]";
-		const char *b_edit = "[ Edit (F4) ]";
-		const char *b_cls  = "[ Close ]";
-		int total_bw = 7 + 3 + 13 + 3 + 9;
-		int bx = (box_w - total_bw) / 2;
-		if (bx < 2) bx = 2;
-
-		wattron(win, btn_focus == 0 ? COLOR_PAIR(2) : COLOR_PAIR(5));
-		mvwprintw(win, box_h - 2, bx, "%s", b_run);
-		wattroff(win, btn_focus == 0 ? COLOR_PAIR(2) : COLOR_PAIR(5));
-
-		wattron(win, btn_focus == 1 ? COLOR_PAIR(2) : COLOR_PAIR(5));
-		mvwprintw(win, box_h - 2, bx + 10, "%s", b_edit);
-		wattroff(win, btn_focus == 1 ? COLOR_PAIR(2) : COLOR_PAIR(5));
-
-		wattron(win, btn_focus == 2 ? COLOR_PAIR(2) : COLOR_PAIR(5));
-		mvwprintw(win, box_h - 2, bx + 26, "%s", b_cls);
-		wattroff(win, btn_focus == 2 ? COLOR_PAIR(2) : COLOR_PAIR(5));
+		const char *um_btns[3] = { "[ Run ]", "[ Edit (F4) ]", "[ Quit ]" };
+		UiButtonRow um_br = { um_btns, 3, box_h - 2, (box_w - 34) / 2, 2, btn_focus };
+		ui_btns_draw(&um_br, win);
 		wrefresh(win);
 
 		InputEvent ev = input_read();
@@ -3435,9 +3449,10 @@ void ui_user_menu(void) {
 			int wy = ev.mouse_y - start_y, wx = ev.mouse_x - start_x;
 			if (wy < 0 || wy >= box_h || wx < 0 || wx >= box_w) break;
 			if (wy == box_h - 2) {
-				if (wx >= bx && wx < bx + 7) { btn_focus = 0; ev.action = ACT_ENTER; }
-				else if (wx >= bx + 10 && wx < bx + 23) { ev.action = ACT_F4; }
-				else if (wx >= bx + 26 && wx < bx + 35) break;
+				int bhit = ui_btns_hit_test(&um_br, wy, wx);
+				if (bhit == 0) { btn_focus = 0; ev.action = ACT_ENTER; }
+				else if (bhit == 1) { ev.action = ACT_F4; }
+				else if (bhit == 2) break;
 				else continue;
 			} else if (wy >= 2 && wy < 2 + vis && (top + wy - 2) < total_items) {
 				sel = top + (wy - 2);
@@ -3933,12 +3948,21 @@ void ui_drive_menu(Panel *target_panel, int is_right) {
 				if (left_w < 8) left_w = 8;
 				char left_str[160];
 				snprintf(left_str, sizeof(left_str), "%c. %s", kch, labels[idx]);
-				wattron(win, idx == sel ? COLOR_PAIR(2) : COLOR_PAIR(5));
+				int row_pair = (idx == sel) ? 2 : 5;
+				wattrset(win, COLOR_PAIR(row_pair));
 				mvwhline(win, 1 + i, 1, ' ', box_w - 2);
 				mvwprint_utf8(win, 1 + i, 2, left_w, left_str);
 				if (flen > 0 && box_w - 3 - flen > 4) mvwprintw(win, 1 + i, box_w - 2 - flen, "%s", free_info[idx]);
-				wattroff(win, idx == sel ? COLOR_PAIR(2) : COLOR_PAIR(5));
+				if (kch > 32) {
+					short fg, bg, ycol = (COLORS >= 16) ? 11 : COLOR_YELLOW;
+					int pid = (idx == sel) ? 89 : 88;
+					pair_content((short)row_pair, &fg, &bg);
+					init_pair((short)pid, ycol, bg);
+					wattrset(win, COLOR_PAIR(pid) | A_BOLD);
+					mvwaddch(win, 1 + i, 2, (chtype)(unsigned char)kch);
+				}
 			}
+			wattrset(win, COLOR_PAIR(5));
 			wrefresh(win);
 
 			InputEvent ev = input_read();

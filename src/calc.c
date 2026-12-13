@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <wctype.h>
 #include <ctype.h>
 #include <math.h>
 #include <stdint.h>
@@ -420,7 +421,7 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 
 	double cur_val = (ctx->rpn_mode && ctx->stack_len > 0) ? ctx->stack[0] : ctx->ans;
 	char err_msg[128] = "";
-	int ret = 0, btn = 0;
+	int ret = 0, btn = 0, focus_btns = 0;
 
 	while (1) {
 		int th, tw; getmaxyx(stdscr, th, tw);
@@ -454,7 +455,7 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 		ry++;
 
 		ui_tf_set_bounds(&tf, ry, x + 2, w - 4);
-		ui_tf_draw(&tf, stdscr, 1);
+		ui_tf_draw(&tf, stdscr, !focus_btns);
 		ry += 2;
 
 		if (ctx->rpn_mode) {
@@ -493,11 +494,12 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 			mvprintw(ry++, x + 2, " SIZE: %-*.*s", w - 10, w - 10, s_sz);
 		}
 
-		const char *btns[4] = { "Eval", "Insert", "Copy", "Close" };
-		UiButtonRow br = { btns, 4, y + h - 2, x + 2, 2, btn };
+		const char *btns[4] = { "[ Eval ]", "[ Insert ]", "[ Copy ]", "[ Quit ]" };
+		UiButtonRow br = { btns, 4, y + h - 2, x + 2, 2, focus_btns ? btn : -1 };
 		ui_btns_draw(&br, stdscr);
 
-		ui_tf_place_cursor(&tf, stdscr);
+		if (!focus_btns) { curs_set(1); ui_tf_place_cursor(&tf, stdscr); }
+		else curs_set(0);
 		wnoutrefresh(stdscr); doupdate();
 
 		InputEvent ev = input_read();
@@ -505,17 +507,33 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 		if (ev.action == ACT_F1) { ui_calc_help(); clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F10) break;
 		if (ev.action == ACT_TAB || ev.action == ACT_F2) { ctx->rpn_mode = !ctx->rpn_mode; err_msg[0] = 0; continue; }
+		if (ev.action == ACT_ALT_CHAR) {
+			wchar_t ac = towlower(ev.ch);
+			if (ac == L'e' || ac == L'у') { focus_btns = 1; btn = 0; ev.action = ACT_ENTER; }
+			else if (ac == L'i' || ac == L'ш') { focus_btns = 1; btn = 1; ev.action = ACT_ENTER; }
+			else if (ac == L'c' || ac == L'с') { focus_btns = 1; btn = 2; ev.action = ACT_ENTER; }
+			else if (ac == L'q' || ac == L'й' || ac == L'x' || ac == L'ч') { break; }
+		}
 		if (ev.action == ACT_CTRL_C) { clipboard_copy(is_str_res ? str_res : s_dec); ui_set_status_toast(is_str_res ? "Copied STR to clipboard" : "Copied DEC to clipboard", 2, 12); continue; }
-		if (ev.action == ACT_CTRL_H) { clipboard_copy(s_hex); ui_set_status_toast("Copied HEX to clipboard", 2, 12); continue; }
+		if (ev.action == ACT_CTRL_H || ev.action == ACT_F5) { clipboard_copy(s_hex); ui_set_status_toast("Copied HEX to clipboard", 2, 12); continue; }
+		if (ev.action == ACT_F6) { clipboard_copy(s_bin); ui_set_status_toast("Copied BIN to clipboard", 2, 12); continue; }
+		if (ev.action == ACT_F7) { clipboard_copy(s_sz); ui_set_status_toast("Copied SIZE to clipboard", 2, 12); continue; }
+		if (ev.action == ACT_F8) {
+			wbuf[0] = 0; ui_tf_init(&tf, wbuf, 511, 0);
+			if (ctx->rpn_mode) ctx->stack_len = 0;
+			err_msg[0] = 0; focus_btns = 0; continue;
+		}
+		if (ev.action == ACT_DOWN && !focus_btns) { focus_btns = 1; continue; }
+		if (ev.action == ACT_UP && focus_btns) { focus_btns = 0; continue; }
 		if (ev.action == ACT_MOUSE_LEFT) {
 			int hit = ui_btns_hit_test(&br, ev.mouse_y, ev.mouse_x);
-			if (hit >= 0) { btn = hit; ev.action = ACT_ENTER; }
-			else if (ui_tf_handle_mouse(&tf, ev.mouse_y, ev.mouse_x)) continue;
+			if (hit >= 0) { focus_btns = 1; btn = hit; ev.action = ACT_ENTER; }
+			else if (ui_tf_handle_mouse(&tf, ev.mouse_y, ev.mouse_x)) { focus_btns = 0; continue; }
 		}
-		if (ev.action == ACT_LEFT && tf.pos == tf.len && btn > 0) { btn--; continue; }
-		if (ev.action == ACT_RIGHT && tf.pos == tf.len && btn < 3) { btn++; continue; }
+		if (focus_btns && ev.action == ACT_LEFT) { btn = (btn > 0) ? (btn - 1) : 3; continue; }
+		if (focus_btns && ev.action == ACT_RIGHT) { btn = (btn + 1) % 4; continue; }
 
-		if (ev.action == ACT_SHIFT_ENTER || ev.action == ACT_INSERT_NAME || (ev.action == ACT_ENTER && btn == 1)) {
+		if (ev.action == ACT_SHIFT_ENTER || ev.action == ACT_INSERT_NAME || (ev.action == ACT_ENTER && focus_btns && btn == 1)) {
 			expr_now[0] = 0;
 			if (tf.len > 0) wcstombs(expr_now, wbuf, sizeof(expr_now) - 1);
 			if (expr_now[0]) {
@@ -527,8 +545,8 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 			}
 			ret = 1; break;
 		}
-		if (ev.action == ACT_ENTER && btn == 2) { clipboard_copy(s_dec); ui_set_status_toast("Copied DEC to clipboard", 2, 12); continue; }
-		if (ev.action == ACT_ENTER && btn == 3) break;
+		if (ev.action == ACT_ENTER && focus_btns && btn == 2) { clipboard_copy(s_dec); ui_set_status_toast("Copied DEC to clipboard", 2, 12); continue; }
+		if (ev.action == ACT_ENTER && focus_btns && btn == 3) break;
 
 		if (ev.action == ACT_ENTER) {
 			expr_now[0] = 0;
@@ -543,6 +561,7 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 			}
 			continue;
 		}
+		if (focus_btns && ev.action == ACT_CHAR) focus_btns = 0;
 		ui_tf_handle_event(&tf, &ev);
 	}
 	curs_set(0);

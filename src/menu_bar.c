@@ -60,8 +60,13 @@ MenuBarAction ui_top_menu(void) {
 		attrset(COLOR_PAIR(2));
 		mvhline(0, 0, ' ', w);
 		for (int c = 0; c < 5; c++) {
-			int b_at = (c == cat) ? COLOR_PAIR(6) : COLOR_PAIR(2);
-			int h_at = (c == cat) ? COLOR_PAIR(15) : COLOR_PAIR(4);
+			int b_pair = (c == cat) ? 6 : 2;
+			int b_at = COLOR_PAIR(b_pair);
+			short fg, bg, ycol = (COLORS >= 16) ? 11 : COLOR_YELLOW;
+			int h_pid = (c == cat) ? 89 : 88;
+			pair_content((short)b_pair, &fg, &bg);
+			init_pair((short)h_pid, ycol, bg);
+			int h_at = COLOR_PAIR(h_pid) | A_BOLD;
 			attrset(b_at); mvaddch(0, cat_x[c], ' ');
 			draw_hk_label(stdscr, 0, cat_x[c] + 1, cats[c], cat_hk[c], b_at, h_at, (int)strlen(cats[c]) + 1);
 		}
@@ -86,8 +91,13 @@ MenuBarAction ui_top_menu(void) {
 		wattrset(drop, COLOR_PAIR(9));
 		box(drop, 0, 0);
 		for (int i = 0; i < cnt; i++) {
-			int b_at = (i == sel) ? COLOR_PAIR(6) : COLOR_PAIR(9);
-			int h_at = (i == sel) ? COLOR_PAIR(15) : COLOR_PAIR(4);
+			int b_pair = (i == sel) ? 6 : 9;
+			int b_at = COLOR_PAIR(b_pair);
+			short fg, bg, ycol = (COLORS >= 16) ? 11 : COLOR_YELLOW;
+			int h_pid = (i == sel) ? 91 : 90;
+			pair_content((short)b_pair, &fg, &bg);
+			init_pair((short)h_pid, ycol, bg);
+			int h_at = COLOR_PAIR(h_pid) | A_BOLD;
 			wattrset(drop, b_at);
 			mvwaddch(drop, 1 + i, 1, ' ');
 			draw_hk_label(drop, 1 + i, 2, items[cat][i].lbl, items[cat][i].hk, b_at, h_at, lbl_w);
