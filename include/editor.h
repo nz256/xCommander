@@ -12,4 +12,6 @@ extern int g_ed_last_case;
 extern int g_ed_last_regex;
 #include <stddef.h>
 int ed_sock_handle_cmd(const char *cmd, char *resp, size_t resp_sz);
+int ed_regex_replace_utf8(const char *src, const char *pattern, const char *repl, int case_sens, int use_regex, char *out, size_t out_sz, int *out_matches, char *err, size_t err_sz);
+
 #endif

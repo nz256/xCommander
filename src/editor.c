@@ -3207,3 +3207,43 @@ void ui_edit_file_ex(const char *filepath, int start_line, int start_col, int *o
 	if (out_line) *out_line = line;
 	if (out_col) *out_col = col;
 }
+
+int ed_regex_replace_utf8(const char *src, const char *pattern, const char *repl, int case_sens, int use_regex, char *out, size_t out_sz, int *out_matches, char *err, size_t err_sz) {
+	if (out_matches) *out_matches = 0;
+	if (!src || !pattern || !pattern[0] || !out || out_sz == 0) return 0;
+	size_t sl = mbstowcs(NULL, src, 0), pl = mbstowcs(NULL, pattern, 0), rl = mbstowcs(NULL, repl ? repl : "", 0);
+	if (sl == (size_t)-1 || pl == (size_t)-1 || rl == (size_t)-1) return 0;
+	wchar_t *ws = malloc((sl + 1) * sizeof(wchar_t)), *wp = malloc((pl + 1) * sizeof(wchar_t)), *wrp = malloc((rl + 1) * sizeof(wchar_t));
+	if (!ws || !wp || !wrp) { free(ws); free(wp); free(wrp); return 0; }
+	mbstowcs(ws, src, sl + 1); mbstowcs(wp, pattern, pl + 1); mbstowcs(wrp, repl ? repl : "", rl + 1);
+	XcPat pat;
+	if (use_regex && !xc_pat_compile(&pat, wp, case_sens, err, err_sz)) { free(ws); free(wp); free(wrp); return -1; }
+	size_t ocap = sl + rl + 256, olen = 0;
+	wchar_t *wo = malloc(ocap * sizeof(wchar_t));
+	int pos = 0, mcnt = 0, wsl = (int)sl, wpl = (int)pl;
+	while (wo && pos <= wsl) {
+		int ep = -1, rlen = 0; wchar_t *wr = NULL;
+		if (use_regex) {
+			XcCap cap[10]; for (int g = 0; g < 10; g++) cap[g].s = cap[g].e = -1;
+			if (xc_match(&pat, 0, ws, wsl, pos, cap, &ep)) { cap[0].s = pos; cap[0].e = ep; wr = ed_brepl(wrp, ws, cap, &rlen); }
+		} else if (pos + wpl <= wsl) {
+			int ok = 1;
+			for (int k = 0; k < wpl; k++) { wchar_t a = ws[pos + k], b = wp[k]; if (case_sens ? (a != b) : (towlower((wint_t)a) != towlower((wint_t)b))) { ok = 0; break; } }
+			if (ok) { ep = pos + wpl; rlen = (int)rl; wr = wcsdup(wrp); }
+		}
+		if (ep >= pos && wr) {
+			while (olen + (size_t)rlen + 4 >= ocap) { ocap *= 2; wo = realloc(wo, ocap * sizeof(wchar_t)); if (!wo) break; }
+			if (wo && rlen > 0) { wmemcpy(wo + olen, wr, (size_t)rlen); olen += (size_t)rlen; }
+			free(wr); mcnt++; pos = (ep > pos) ? ep : (pos + 1);
+			if (ep == pos - 1 && pos <= wsl) { if (olen + 2 >= ocap) { ocap *= 2; wo = realloc(wo, ocap * sizeof(wchar_t)); } if (wo) wo[olen++] = ws[pos - 1]; }
+		} else {
+			if (pos == wsl) break;
+			if (olen + 2 >= ocap) { ocap *= 2; wo = realloc(wo, ocap * sizeof(wchar_t)); if (!wo) break; }
+			wo[olen++] = ws[pos++];
+		}
+	}
+	if (wo) { wo[olen] = L'\0'; size_t n = wcstombs(out, wo, out_sz - 1); out[n == (size_t)-1 ? 0 : n] = '\0'; free(wo); }
+	free(ws); free(wp); free(wrp);
+	if (out_matches) *out_matches = mcnt;
+	return mcnt > 0 ? 1 : 0;
+}
