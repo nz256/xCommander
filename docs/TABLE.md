@@ -29,10 +29,13 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | :--- | :--- |
 | `Arrows` | Move active cell up / down / left / right |
 | `Shift+Arrows` | Select rectangular cell block (`Esc` clears selection) |
+| `Shift+Home` / `Shift+End` | Extend selection to first / last column in current row |
+| `Ctrl+Shift+Home` / `End` | Extend selection to start / end of table |
 | `Ctrl+A` | Select all data rows (press twice to include header row) |
 | `Tab` / `Shift+Tab` | Move to next / previous column |
 | `Home` / `End` | Jump to first / last column in current row |
 | `Ctrl+Home` / `Ctrl+End` | Jump to first / last row of table |
+| `Alt+F8` / `Ctrl+G` | Go to cell dialog (`150`, `150:4`, `C4`, `R150C4`, or Excel-style `B15`) |
 | `PageUp` / `PageDown` | Scroll one page up / down |
 | `Mouse Click / Drag` | Select cell or drag a rectangular block (with auto-scroll at screen edges) |
 | `Mouse Row# / Ctrl+Click` | Click row number to select entire row; `Ctrl+Click` column header to select entire column (plain click sorts) |
@@ -51,11 +54,11 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `Ctrl+Z` / `Ctrl+R` | — | Undo / Redo last table change (up to 128 steps: edits, rows, columns, sort) |
 | `F11` / `Insert` | `InsRow` | Insert a new empty row below the current row |
 | `Ctrl+Shift+D` | — | Duplicate current row immediately below |
-| `Ctrl+Shift+Up/Down` | — | Move current row up / down (preserves pinned header row) |
+| `Ctrl+Shift+Up/Down` | — | Move current row or selected block up / down (preserves pinned header row) |
 | `F8` | `DelRow` | Delete current row |
 | `Shift+F11` | `InsCol` | Insert a new empty column to the right of the current column |
 | `Shift+F8` | `DelCol` | Delete current column (with confirmation) |
-| `Ctrl+Shift+Left/Right` | — | Swap / move current column left or right |
+| `Ctrl+Shift+Left/Right` | — | Move current column or selected columns left / right |
 | `Alt+Left` / `Alt+Right` | — | Decrease / increase current column display width |
 | `F2` / `Shift+F2` | `Save` / `SaveAs` | Save table back to file (or export to a new file; if a `Ctrl+F` filter is active, `Shift+F2` exports only matching rows) |
 
@@ -69,6 +72,7 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `F5` | `Delim` | Choose delimiter (`,`, `;`, `\t`, `|`) and re-parse |
 | `F6` | `Sort` | 3-state sort by current column: **Ascending (`▲`) -> Descending (`▼`) -> Reset** to original row order (auto-detects numeric vs text values) |
 | `F7` / `Shift+F7` | `Search` / `Next` | Search text across all table cells / Jump to next match |
+| `Ctrl+F7` | `Replace` | Find & Replace across table or selected block (supports `Case sensitive` & `RegExp` with `$1..$9`) |
 | `Ctrl+F` / `Esc` | — | Filter rows by substring (case-insensitive across all columns; shows `[Filter:query N/Total]`) / Clear active filter |
 | `F9` | `CodePg` | Select or convert file code page |
 | `F12` / `Ctrl+I` | `Stats` | Show column statistics popup (`Total rows`, `Non-empty`, `Unique`, `Numeric count`, `Sum`, `Average`, `Min`, `Max`) |

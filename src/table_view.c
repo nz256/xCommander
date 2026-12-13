@@ -665,6 +665,8 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 			labels[10] = "InsCol";
 		} else if (g_mod_ctrl && !g_mod_alt && !g_mod_shift) {
 			labels[6] = "Replace";
+		} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
+			labels[7] = "Goto";
 		}
 	}
 	attrset(COLOR_PAIR(6)); mvhline(h - 1, 0, 32, w);
@@ -934,6 +936,48 @@ done:
 	}
 }
 
+static void tbl_goto_dialog(TableState *ts) {
+	char buf[64], prompt[96];
+	snprintf(buf, sizeof(buf), "%d:%d", ts->cur_row + 1, ts->cur_col + 1);
+	snprintf(prompt, sizeof(prompt), "Row, Row:Col, C<col>, or B12 (Rows 1..%d, Cols 1..%d):", ts->row_count, ts->max_cols);
+	if (!ui_input("Go To Cell (Alt+F8 / Ctrl+G)", prompt, buf, sizeof(buf))) return;
+	const char *p = buf;
+	while (*p == ' ' || *p == '\t') p++;
+	if (!*p) return;
+	int tr = ts->cur_row + 1, tc = ts->cur_col + 1;
+	if ((*p == 'r' || *p == 'R') && p[1] >= '0' && p[1] <= '9') {
+		char *ep = NULL; tr = (int)strtol(p + 1, &ep, 10);
+		if (ep && (*ep == 'c' || *ep == 'C' || *ep == ':' || *ep == ',')) tc = (int)strtol(ep + 1, NULL, 10);
+	} else if ((*p == 'c' || *p == 'C') && p[1] >= '0' && p[1] <= '9') {
+		tc = (int)strtol(p + 1, NULL, 10);
+	} else if (*p == ':' || *p == ',') {
+		tc = (int)strtol(p + 1, NULL, 10);
+	} else if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) {
+		int col_acc = 0;
+		while ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) {
+			int d = (*p >= 'a') ? (*p - 'a' + 1) : (*p - 'A' + 1);
+			col_acc = col_acc * 26 + d; p++;
+		}
+		if (col_acc > 0) tc = col_acc;
+		if (*p >= '0' && *p <= '9') tr = (int)strtol(p, NULL, 10);
+	} else {
+		char *ep = NULL; tr = (int)strtol(p, &ep, 10);
+		if (ep) {
+			while (*ep == ' ' || *ep == '\t') ep++;
+			if (*ep == ':' || *ep == ',' || *ep == ';') tc = (int)strtol(ep + 1, NULL, 10);
+			else if (*ep >= '0' && *ep <= '9') tc = (int)strtol(ep, NULL, 10);
+		}
+	}
+	if (tr < 1) tr = 1;
+	if (tr > ts->row_count) tr = ts->row_count;
+	if (tc < 1) tc = 1;
+	if (tc > ts->max_cols) tc = ts->max_cols;
+	ts->sel_active = 0; ts->cur_row = tr - 1; ts->cur_col = tc - 1;
+	if (ts->filter_query[0] && !tbl_row_matches_filter(ts, ts->cur_row)) {
+		for (int rr = ts->cur_row; rr < ts->row_count; rr++) if (tbl_row_matches_filter(ts, rr)) { ts->cur_row = rr; break; }
+	}
+}
+
 void ui_table_file(const char *filepath) {
 	TableState ts; memset(&ts, 0, sizeof(ts)); ts.has_header = 1; ts.sort_col = -1;
 	if (!tbl_load_file(&ts, filepath, 0, 0)) { ui_message("Error", "Cannot open table file"); return; }
@@ -976,6 +1020,7 @@ void ui_table_file(const char *filepath) {
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 7) ev.action = ACT_SHIFT_F8;
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 10) ev.action = ACT_SHIFT_F11;
 				else if (g_mod_ctrl && !g_mod_alt && !g_mod_shift && idx == 6) ev.action = ACT_CTRL_F7;
+				else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift && idx == 7) ev.action = ACT_ALT_F8;
 				else ev.action = ACT_NONE;
 			} else if (is_drag || (ev.mouse_y >= 1 && ev.mouse_y < max_data_y)) {
 				int clicked_c = ts.cur_col;
@@ -1067,6 +1112,8 @@ void ui_table_file(const char *filepath) {
 				ts.sort_col = ts.cur_col; ts.sort_desc = g_tbl_sort_desc;
 			}
 			int off = ts.has_header ? 1 : 0; qsort(ts.rows + off, (size_t)(ts.row_count - off), sizeof(TableRow), tbl_row_cmp); ts.modified = 1;
+		} else if (ev.action == ACT_ALT_F8 || ev.action == ACT_CTRL_G) {
+			tbl_goto_dialog(&ts);
 		} else if (ev.action == ACT_CTRL_F7) {
 			tbl_find_and_replace(&ts);
 		} else if (ev.action == ACT_F7 || (ev.action == ACT_SHIFT_F7 && ts.search_query[0])) {
