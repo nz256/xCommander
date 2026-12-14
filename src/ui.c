@@ -3366,6 +3366,25 @@ void ui_file_assoc_menu(void) {
 	}
 }
 
+static void ui_run_menu_cmd_keep_cursor(const char *final_cmd) {
+	char lkeep[MAX_FILENAME] = "", rkeep[MAX_FILENAME] = "";
+	char ldir[MAX_PATH] = "", rdir[MAX_PATH] = "";
+	int lsel = left_panel.selected, rsel = right_panel.selected;
+	snprintf(ldir, sizeof(ldir), "%s", left_panel.current_path);
+	snprintf(rdir, sizeof(rdir), "%s", right_panel.current_path);
+	if (left_panel.count > 0 && lsel >= 0 && lsel < left_panel.count) snprintf(lkeep, sizeof(lkeep), "%s", left_panel.files[lsel].name);
+	if (right_panel.count > 0 && rsel >= 0 && rsel < right_panel.count) snprintf(rkeep, sizeof(rkeep), "%s", right_panel.files[rsel].name);
+	if (!ui_try_builtin_dialog_cmd(final_cmd)) execute_system_command(final_cmd);
+	if (strcmp(ldir, left_panel.current_path) == 0 && lkeep[0]) snprintf(left_panel.parent_name, MAX_FILENAME, "%s", lkeep);
+	if (strcmp(rdir, right_panel.current_path) == 0 && rkeep[0]) snprintf(right_panel.parent_name, MAX_FILENAME, "%s", rkeep);
+	load_directory(&left_panel);
+	load_directory(&right_panel);
+	if (strcmp(ldir, left_panel.current_path) == 0 && left_panel.count > 0 && lkeep[0] && strcmp(left_panel.files[left_panel.selected].name, lkeep) != 0)
+		left_panel.selected = (lsel < left_panel.count) ? lsel : (left_panel.count - 1);
+	if (strcmp(rdir, right_panel.current_path) == 0 && right_panel.count > 0 && rkeep[0] && strcmp(right_panel.files[right_panel.selected].name, rkeep) != 0)
+		right_panel.selected = (rsel < right_panel.count) ? rsel : (right_panel.count - 1);
+}
+
 void ui_user_menu(void) {
 	char menu_path[MAX_PATH + 32];
 	get_user_menu_path(menu_path, sizeof(menu_path));
@@ -3525,9 +3544,7 @@ void ui_user_menu(void) {
 					free_user_menu_tree(root);
 					delwin(win);
 					touchwin(stdscr);
-					if (!ui_try_builtin_dialog_cmd(final_cmd)) execute_system_command(final_cmd);
-					load_directory(&left_panel);
-					load_directory(&right_panel);
+					ui_run_menu_cmd_keep_cursor(final_cmd);
 					return;
 				}
 			}
@@ -3544,9 +3561,7 @@ void ui_user_menu(void) {
 					free_user_menu_tree(root);
 					delwin(win);
 					touchwin(stdscr);
-					if (!ui_try_builtin_dialog_cmd(final_cmd)) execute_system_command(final_cmd);
-					load_directory(&left_panel);
-					load_directory(&right_panel);
+					ui_run_menu_cmd_keep_cursor(final_cmd);
 					return;
 				}
 			}
