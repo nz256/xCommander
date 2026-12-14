@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <time.h>
+#include <sys/select.h>
 #include <math.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
@@ -423,7 +425,7 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 			int disp_w = kimg.orig_w > 0 ? kimg.orig_w : kimg.width;
 			int disp_h = kimg.orig_h > 0 ? kimg.orig_h : kimg.height;
 			char rinfo[128];
-			snprintf(rinfo, sizeof(rinfo), " [%s %dx%d%s] Zoom:%dx (+/-:Zoom Arrows:Pan F4:Hex) ",
+			snprintf(rinfo, sizeof(rinfo), " [%s %dx%d%s] Zoom:%dx (+/-,Wheel:Zoom Drag:Pan F4:Hex) ",
 				kimg.fmt_label, disp_w, disp_h, kimg.is_downscaled ? " Fit" : " Full", zoom);
 			int rlen = (int)strlen(rinfo);
 			int avail = width - rlen - 1;
@@ -497,6 +499,35 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 
 		InputEvent ev = input_read();
 		if (ev.action == ACT_CTRL_MSG) { ctrl_sock_handle(); clearok(stdscr, TRUE); continue; }
+		static int img_drag_x = -1, img_drag_y = -1;
+		if (img_mode && (ev.action == ACT_MOUSE_WHEEL_UP || ev.action == ACT_MOUSE_WHEEL_DOWN)) {
+			double fx = (width > 0) ? ((double)ev.mouse_x / width) : 0.5;
+			double fy = (height > 2) ? ((double)(ev.mouse_y - 1) / (height - 2)) : 0.5;
+			if (fx < 0.0) fx = 0.0; else if (fx > 1.0) fx = 1.0;
+			if (fy < 0.0) fy = 0.0; else if (fy > 1.0) fy = 1.0;
+			double img_x = pan_x + fx * cw, img_y = pan_y + fy * ch;
+			if (ev.action == ACT_MOUSE_WHEEL_UP && zoom < 32) {
+				if (zoom == 1 && kimg.is_downscaled) {
+					const char *bn = strrchr(filepath, '/'); bn = bn ? bn + 1 : filepath;
+					printf("\033[1;1H\033[1;37;46m Loading full resolution: %.*s ... \033[K\033[0m", width - 28 > 8 ? width - 28 : 8, bn);
+					fflush(stdout);
+					double rx = (kimg.width > 0) ? (img_x / kimg.width) : 0.5, ry = (kimg.height > 0) ? (img_y / kimg.height) : 0.5;
+					kitty_gfx_prepare_full(filepath, &kimg); clearok(stdscr, TRUE);
+					img_x = rx * kimg.width; img_y = ry * kimg.height;
+				}
+				zoom *= 2;
+			} else if (ev.action == ACT_MOUSE_WHEEL_DOWN && zoom > 1) {
+				zoom /= 2;
+			}
+			if (zoom <= 1) { zoom = 1; pan_x = 0; pan_y = 0; }
+			else {
+				int ncw = kimg.width / zoom, nch = kimg.height / zoom;
+				pan_x = (int)(img_x - fx * ncw); pan_y = (int)(img_y - fy * nch);
+				if (pan_x < 0) pan_x = 0; else if (pan_x > kimg.width - ncw) pan_x = kimg.width - ncw;
+				if (pan_y < 0) pan_y = 0; else if (pan_y > kimg.height - nch) pan_y = kimg.height - nch;
+			}
+			continue;
+		}
 		if (ev.action == ACT_MOUSE_WHEEL_UP) { vs.top_line -= 3; if (vs.top_line < 0) vs.top_line = 0; continue; }
 		if (ev.action == ACT_MOUSE_WHEEL_DOWN) { vs.top_line += 3; if (vs.top_line >= total_rows) vs.top_line = total_rows - 1; continue; }
 		if (ev.action == ACT_MOUSE_LEFT) {
@@ -505,6 +536,28 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 				int idx = ev.mouse_x / col_w; if (idx > 11) idx = 11;
 				const KeyAction fk[12] = { ACT_F1, ACT_F2, ACT_F3, ACT_F4, ACT_NONE, ACT_F6, ACT_F7, g_mod_shift ? ACT_SHIFT_F8 : ACT_F8, ACT_F9, ACT_F10, ACT_F11, ACT_NONE };
 				ev.action = fk[idx];
+			} else if (img_mode && ev.mouse_y >= 1 && ev.mouse_y < height - 1) {
+				static long long last_clk_ms = 0;
+				static int last_clk_x = -10, last_clk_y = -10;
+				struct timespec ts_now; clock_gettime(CLOCK_MONOTONIC, &ts_now);
+				long long now_ms = (long long)ts_now.tv_sec * 1000LL + ts_now.tv_nsec / 1000000LL;
+				int is_dbl = (now_ms - last_clk_ms < 400 && abs(ev.mouse_x - last_clk_x) <= 2 && abs(ev.mouse_y - last_clk_y) <= 1);
+				last_clk_ms = now_ms; last_clk_x = ev.mouse_x; last_clk_y = ev.mouse_y;
+				img_drag_x = ev.mouse_x; img_drag_y = ev.mouse_y;
+				if (is_dbl) {
+					last_clk_ms = 0;
+					if (zoom == 1) {
+						double fx = (width > 0) ? ((double)ev.mouse_x / width) : 0.5;
+						double fy = (height > 2) ? ((double)(ev.mouse_y - 1) / (height - 2)) : 0.5;
+						if (kimg.is_downscaled) { kitty_gfx_prepare_full(filepath, &kimg); clearok(stdscr, TRUE); }
+						zoom = 2;
+						int ncw = kimg.width / zoom, nch = kimg.height / zoom;
+						pan_x = (int)(fx * kimg.width - 0.5 * ncw); pan_y = (int)(fy * kimg.height - 0.5 * nch);
+						if (pan_x < 0) pan_x = 0; else if (pan_x > kimg.width - ncw) pan_x = kimg.width - ncw;
+						if (pan_y < 0) pan_y = 0; else if (pan_y > kimg.height - nch) pan_y = kimg.height - nch;
+					} else { zoom = 1; pan_x = 0; pan_y = 0; }
+				}
+				continue;
 			} else if (!img_mode && ev.mouse_y >= 1 && ev.mouse_y < height - 1) {
 				int row_clicked = vs.top_line + (ev.mouse_y - 1);
 				if (vs.hex_mode && vs.raw_size > 0) {
@@ -526,6 +579,26 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 				}
 				continue;
 			}
+		}
+		if (img_mode && ev.action == ACT_MOUSE_DRAG && zoom > 1 && img_drag_x >= 0 && width > 0 && height > 2) {
+			int dx = ev.mouse_x - img_drag_x, dy = ev.mouse_y - img_drag_y;
+			img_drag_x = ev.mouse_x; img_drag_y = ev.mouse_y;
+			while (input_check_esc() == 0) {
+				struct timeval tv0 = {0, 0}; fd_set rfd; FD_ZERO(&rfd); FD_SET(STDIN_FILENO, &rfd);
+				if (select(STDIN_FILENO + 1, &rfd, NULL, NULL, &tv0) <= 0) break;
+				InputEvent nev = input_read();
+				if (nev.action == ACT_MOUSE_DRAG) { dx += nev.mouse_x - img_drag_x; dy += nev.mouse_y - img_drag_y; img_drag_x = nev.mouse_x; img_drag_y = nev.mouse_y; }
+				else break;
+			}
+			double step_x = (double)cw / (double)width;
+			double step_y = (double)ch / (double)(height - 2);
+			int move_x = (int)llround(dx * step_x), move_y = (int)llround(dy * step_y);
+			if (move_x == 0 && dx != 0) move_x = (dx > 0) ? 1 : -1;
+			if (move_y == 0 && dy != 0) move_y = (dy > 0) ? 1 : -1;
+			pan_x -= move_x; pan_y -= move_y;
+			if (pan_x < 0) pan_x = 0; else if (pan_x + cw > kimg.width) pan_x = kimg.width - cw;
+			if (pan_y < 0) pan_y = 0; else if (pan_y + ch > kimg.height) pan_y = kimg.height - ch;
+			continue;
 		}
 		if (ev.action == ACT_NONE) continue;
 		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }

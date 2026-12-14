@@ -26,7 +26,7 @@
 | `src/sudo_helper.c` | 178 | Privileged background helper for root file operations and editor saving |
 | `src/table_view.c` | 1683 |  |
 | `src/ui.c` | 5527 | Panels rendering (`draw_panel`), themes & colors, dialogs (`:dialog`), help screens, plugins menu (`F11`) |
-| `src/viewer.c` | 843 | Built-in file viewer (`F3`), text/hex modes, Kitty graphics image preview, `F6` switch to editor |
+| `src/viewer.c` | 916 | Built-in file viewer (`F3`), text/hex modes, Kitty graphics image preview, `F6` switch to editor |
 | `src/widgets.c` | 284 | Reusable TUI widgets (`UiTextField`, `UiButtonRow`, `UiList`, theme struct) |
 
 ## 2. Core Data Structures
@@ -59,7 +59,7 @@
 | `TableRow` | `src/table_view.c:21-25` |
 | `TableState` | `src/table_view.c:27-60` |
 | `MenuNode` | `src/ui.c:3167-3176` |
-| `ViewerState` | `src/viewer.c:25-44` |
+| `ViewerState` | `src/viewer.c:27-46` |
 
 ## 3. Color Pair Registry (`COLOR_PAIR` / `init_pair`)
 
@@ -166,8 +166,8 @@
 - **Key internal:** `get_color_state_path` (:29), `ui_load_color_state` (:46), `auto_ext_color_attr` (:67), `draw_win_box` (:111), `ui_draw_cmd_suggest` (:688), `ui_exec_single_dialog` (:2093)
 
 ### `src/viewer.c`
-- **Public:** `ui_view_file_ex` (:309), `ui_view_file_ex_at` (:313), `ui_view_file` (:799)
-- **Key internal:** `viewer_build_hex_table` (:47), `viewer_index_lines` (:75), `viewer_draw_bars` (:99), `viewer_draw_hex` (:165), `viewer_draw_text` (:206), `viewer_search` (:273), `viewer_has_panel_file` (:298), `viewer_step_panel_file` (:784)
+- **Public:** `ui_view_file_ex` (:311), `ui_view_file_ex_at` (:315), `ui_view_file` (:872)
+- **Key internal:** `viewer_build_hex_table` (:49), `viewer_index_lines` (:77), `viewer_draw_bars` (:101), `viewer_draw_hex` (:167), `viewer_draw_text` (:208), `viewer_search` (:275), `viewer_has_panel_file` (:300), `viewer_step_panel_file` (:857)
 
 ### `src/widgets.c`
 - **Public:** `xc_convert_layout_wstr` (:10), `ui_theme_init_default` (:23), `ui_tf_init` (:60), `ui_tf_set_bounds` (:71), `ui_tf_draw` (:77), `ui_tf_place_cursor` (:97), `ui_tf_handle_mouse` (:103), `ui_tf_handle_event` (:112), `ui_btns_draw` (:230), `ui_btns_hit_test` (:262), `ui_cb_draw` (:273), `ui_cb_hit_test` (:280)
