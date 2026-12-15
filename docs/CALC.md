@@ -35,6 +35,8 @@ Press **`Tab`** or **`F2`** inside the calculator dialog to toggle between **`AL
 * **Built-in Editor (`F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=`)**: Variable `sel` (or `s0`) holds the currently selected text; evaluates numeric or string formulas (`Ctrl+J` replaces selection with result). Both `Ctrl+Alt+C` and `Ctrl+Alt+=` are recorded and replayed inside **keyboard macros (`Ctrl+.` / `Ctrl+M` -> `Run All`)**.
 * **Table Editor (`Alt+Shift+F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=` / `Alt+=`)**: `c0`/`s0` hold the current row number (`#`), `c1..c64` hold numeric values, and `s1..s64` hold string values of columns `1..64`; `Ctrl+J` or `Ctrl+Alt+=` writes the result to the active cell, while `Alt+=` fills a formula down or evaluates all formulas in the column (with `Ctrl+Z` Undo support).
 
+* **Find Files (`Alt+F7` -> `Formula filter`)**: Filter scanned entries using numeric metadata (`size`, `age` in seconds, `days`, `hours`, `mins`, `dir`, `link`, `depth`, `mode`, `uid`, `gid`), string variables (`name`, `ext`, `path`), size suffixes (`K`, `M`, `G`, `T`), and time suffixes (`d`, `h`, `w`, `y`), e.g. `size > 1M && age < 7d && !dir` or `depth <= 2 && (mode & 0x49) != 0`.
+
 ---
 
 ## 4. UTF-8 String Expressions & Functions

@@ -46,6 +46,16 @@ static int lookup_var(const CalcContext *ctx, const char *name, double *out) {
 	if (strcasecmp(name, "size") == 0) { *out = ctx->var_size; return 1; }
 	if (strcasecmp(name, "off") == 0) { *out = ctx->var_off; return 1; }
 	if (strcasecmp(name, "c0") == 0) { *out = ctx->var_row; return 1; }
+	if (strcasecmp(name, "age") == 0) { *out = ctx->var_age; return 1; }
+	if (strcasecmp(name, "days") == 0) { *out = ctx->var_age / 86400.0; return 1; }
+	if (strcasecmp(name, "hours") == 0) { *out = ctx->var_age / 3600.0; return 1; }
+	if (strcasecmp(name, "mins") == 0) { *out = ctx->var_age / 60.0; return 1; }
+	if (strcasecmp(name, "dir") == 0 || strcasecmp(name, "isdir") == 0) { *out = ctx->var_dir; return 1; }
+	if (strcasecmp(name, "link") == 0 || strcasecmp(name, "islink") == 0) { *out = ctx->var_link; return 1; }
+	if (strcasecmp(name, "depth") == 0) { *out = ctx->var_depth; return 1; }
+	if (strcasecmp(name, "mode") == 0) { *out = ctx->var_mode; return 1; }
+	if (strcasecmp(name, "uid") == 0) { *out = ctx->var_uid; return 1; }
+	if (strcasecmp(name, "gid") == 0) { *out = ctx->var_gid; return 1; }
 	if ((name[0] == 'c' || name[0] == 'C') && isdigit((unsigned char)name[1])) {
 		char *ep = NULL;
 		long idx = strtol(name + 1, &ep, 10);
@@ -103,6 +113,11 @@ static int parse_num_token(const char *s, const char **endp, double *out) {
 		if (*ep == 'k' || *ep == 'K') { v *= 1024.0; ep++; }
 		else if (*ep == 'm' || *ep == 'M') { v *= 1024.0 * 1024.0; ep++; }
 		else if (*ep == 'g' || *ep == 'G') { v *= 1024.0 * 1024.0 * 1024.0; ep++; }
+		else if (*ep == 't' || *ep == 'T') { v *= 1024.0 * 1024.0 * 1024.0 * 1024.0; ep++; }
+		else if (*ep == 'd' || *ep == 'D') { v *= 86400.0; ep++; }
+		else if (*ep == 'h' || *ep == 'H') { v *= 3600.0; ep++; }
+		else if (*ep == 'w' || *ep == 'W') { v *= 604800.0; ep++; }
+		else if (*ep == 'y' || *ep == 'Y') { v *= 31536000.0; ep++; }
 		*out = v;
 		if (endp) *endp = ep;
 		return 1;

@@ -190,6 +190,9 @@ int calc_str_arg(const CalcContext *ctx, const char **pp, char *out, size_t out_
 			return 0;
 		}
 		if (!strcasecmp(id, "sel") || !strcasecmp(id, "s0")) { snprintf(out, out_sz, "%s", ctx->var_sel); return 1; }
+		if (!strcasecmp(id, "name")) { snprintf(out, out_sz, "%s", ctx->var_name); return 1; }
+		if (!strcasecmp(id, "ext")) { snprintf(out, out_sz, "%s", ctx->var_ext); return 1; }
+		if (!strcasecmp(id, "path")) { snprintf(out, out_sz, "%s", ctx->var_path); return 1; }
 		if ((id[0] == 's' || id[0] == 'S') && isdigit((unsigned char)id[1])) {
 			long idx = strtol(id + 1, NULL, 10);
 			if (idx >= 1 && idx <= ctx->col_count && idx <= CALC_MAX_COLS) {

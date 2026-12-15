@@ -24,6 +24,7 @@ extern int g_ed_last_regex;
 #include "viewer.h"
 #include <wctype.h>
 #include "exec.h"
+#include "calc.h"
 
 #define MAX_FIND_RESULTS 500000
 
@@ -42,6 +43,8 @@ typedef struct {
 	char base_dir[MAX_PATH];
 	char mask[128];
 	char text[256];
+	char formula[256];
+	time_t now_ts;
 	int recursive;
 	int case_sens;
 	int skip_hidden;
@@ -147,7 +150,28 @@ static void find_add_result(FindCtx *ctx, const char *rel, const char *full, off
 	r->match_line = mline;
 }
 
-static void find_walk_dir(FindCtx *ctx, const char *abs_dir, const char *rel_prefix) {
+static int find_eval_formula(const FindCtx *ctx, const char *name, const char *rel, const struct stat *st, int depth, char *err, size_t err_sz) {
+	if (err && err_sz > 0) err[0] = 0;
+	if (!ctx || !ctx->formula[0]) return 1;
+	CalcContext cc; calc_ctx_init(&cc);
+	cc.var_size = S_ISDIR(st->st_mode) ? 0.0 : (double)st->st_size;
+	cc.var_age = (ctx->now_ts >= st->st_mtime) ? (double)(ctx->now_ts - st->st_mtime) : 0.0;
+	cc.var_dir = S_ISDIR(st->st_mode) ? 1.0 : 0.0;
+	cc.var_link = S_ISLNK(st->st_mode) ? 1.0 : 0.0;
+	cc.var_depth = (double)depth;
+	cc.var_mode = (double)(st->st_mode & 07777);
+	cc.var_uid = (double)st->st_uid;
+	cc.var_gid = (double)st->st_gid;
+	snprintf(cc.var_name, sizeof(cc.var_name), "%s", name ? name : "");
+	snprintf(cc.var_path, sizeof(cc.var_path), "%s", rel ? rel : "");
+	const char *dot = name ? strrchr(name, '.') : NULL;
+	if (dot && dot != name && dot[1]) snprintf(cc.var_ext, sizeof(cc.var_ext), "%s", dot + 1);
+	double val = 0.0;
+	if (!calc_eval(&cc, ctx->formula, &val, err, err_sz)) return 0;
+	return (val != 0.0) ? 1 : 0;
+}
+
+static void find_walk_dir(FindCtx *ctx, const char *abs_dir, const char *rel_prefix, int depth) {
 	if (ctx->count >= MAX_FIND_RESULTS || ctx->aborted) return;
 	if (!strcmp(abs_dir, "/proc") || !strcmp(abs_dir, "/sys") || !strcmp(abs_dir, "/dev")) return;
 	snprintf(ctx->cur_dir, sizeof(ctx->cur_dir), "%s", abs_dir);
@@ -174,7 +198,7 @@ static void find_walk_dir(FindCtx *ctx, const char *abs_dir, const char *rel_pre
 		if (lstat(full, &st) != 0) continue;
 		int is_d = S_ISDIR(st.st_mode);
 
-		if (match_multi_mask(de->d_name, ctx->mask)) {
+		if (match_multi_mask(de->d_name, ctx->mask) && find_eval_formula(ctx, de->d_name, rel, &st, depth, NULL, 0)) {
 			if (ctx->text[0] == '\0') {
 				find_add_result(ctx, rel, full, is_d ? 0 : st.st_size, is_d, 1);
 			} else if (!is_d && S_ISREG(st.st_mode)) {
@@ -186,7 +210,7 @@ static void find_walk_dir(FindCtx *ctx, const char *abs_dir, const char *rel_pre
 		}
 
 		if (is_d && ctx->recursive && !S_ISLNK(st.st_mode)) {
-			find_walk_dir(ctx, full, rel);
+			find_walk_dir(ctx, full, rel, depth + 1);
 		}
 	}
 	closedir(d);
@@ -194,25 +218,24 @@ static void find_walk_dir(FindCtx *ctx, const char *abs_dir, const char *rel_pre
 
 static int ui_find_prompt(FindCtx *ctx) {
 	int h, w; getmaxyx(stdscr, h, w);
-	int bw = (w - 10 > 48) ? 48 : (w - 4); if (bw < 38) bw = w - 2;
-	int bh = 11, sy = (h - bh) / 2, sx = (w - bw) / 2;
+	int bw = (w - 8 > 56) ? 56 : (w - 4); if (bw < 40) bw = w - 2;
+	int bh = 13, sy = (h - bh) / 2, sx = (w - bw) / 2;
 	WINDOW *win = newwin(bh, bw, sy, sx); wbkgd(win, g_ui_theme.win_bg);
 
-	wchar_t wmask[128] = {0}, wtext[256] = {0};
+	wchar_t wmask[128] = {0}, wtext[256] = {0}, wform[256] = {0};
 	mbstowcs(wmask, ctx->mask, 127);
 	mbstowcs(wtext, ctx->text, 255);
+	mbstowcs(wform, ctx->formula, 255);
 
 	int field_w = (bw - 6 < 8) ? 8 : (bw - 6);
-	UiTextField tf_mask, tf_text;
-	ui_tf_init(&tf_mask, wmask, 127, 1);
-	ui_tf_set_bounds(&tf_mask, 2, 3, field_w);
-	ui_tf_init(&tf_text, wtext, 255, 1);
-	ui_tf_set_bounds(&tf_text, 4, 3, field_w);
+	UiTextField tf_mask, tf_text, tf_form;
+	ui_tf_init(&tf_mask, wmask, 127, 1); ui_tf_set_bounds(&tf_mask, 2, 3, field_w);
+	ui_tf_init(&tf_text, wtext, 255, 1); ui_tf_set_bounds(&tf_text, 4, 3, field_w);
+	ui_tf_init(&tf_form, wform, 255, 1); ui_tf_set_bounds(&tf_form, 6, 3, field_w);
 
 	const char *btn_labels[2] = { "[ Search ]", "[ Cancel ]" };
 	int btn_x = (bw - 22 < 2) ? 2 : (bw - 22) / 2;
-	UiButtonRow btns = { btn_labels, 2, 9, btn_x, 2, -1 };
-
+	UiButtonRow btns = { btn_labels, 2, 11, btn_x, 2, -1 };
 	int field = 0;
 
 	while (1) {
@@ -222,20 +245,23 @@ static int ui_find_prompt(FindCtx *ctx) {
 		ui_tf_draw(&tf_mask, win, field == 0);
 		mvwprintw(win, 3, 2, "Containing text (optional):");
 		ui_tf_draw(&tf_text, win, field == 1);
+		mvwprintw(win, 5, 2, "Formula filter (e.g. size > 1M && age < 7d):");
+		ui_tf_draw(&tf_form, win, field == 2);
 
 		UiCheckbox cbs[3] = {
-			{ "Recursive subdirectories", &ctx->recursive, 5, 2 },
-			{ "Case sensitive text", &ctx->case_sens, 6, 2 },
-			{ "Skip hidden files/dirs", &ctx->skip_hidden, 7, 2 }
+			{ "Recursive subdirectories", &ctx->recursive, 7, 2 },
+			{ "Case sensitive text", &ctx->case_sens, 8, 2 },
+			{ "Skip hidden files/dirs", &ctx->skip_hidden, 9, 2 }
 		};
-		for (int c = 0; c < 3; c++) ui_cb_draw(&cbs[c], win, field == c + 2);
+		for (int c = 0; c < 3; c++) ui_cb_draw(&cbs[c], win, field == c + 3);
 
-		mvwhline(win, 8, 1, ACS_HLINE, bw - 2);
-		btns.focus_idx = (field == 5) ? 0 : ((field == 6) ? 1 : -1);
+		mvwhline(win, 10, 1, ACS_HLINE, bw - 2);
+		btns.focus_idx = (field == 6) ? 0 : ((field == 7) ? 1 : -1);
 		ui_btns_draw(&btns, win);
 
 		if (field == 0) ui_tf_place_cursor(&tf_mask, win);
 		else if (field == 1) ui_tf_place_cursor(&tf_text, win);
+		else if (field == 2) ui_tf_place_cursor(&tf_form, win);
 		else curs_set(0);
 
 		printf("\033[?2026h"); fflush(stdout); wnoutrefresh(win); doupdate(); printf("\033[?2026l"); fflush(stdout);
@@ -245,49 +271,64 @@ static int ui_find_prompt(FindCtx *ctx) {
 			if (wy < 0 || wy >= bh || wx < 0 || wx >= bw) { curs_set(0); delwin(win); touchwin(stdscr); return 0; }
 			if (ui_tf_handle_mouse(&tf_mask, wy, wx)) { field = 0; continue; }
 			if (ui_tf_handle_mouse(&tf_text, wy, wx)) { field = 1; continue; }
-			if (wy == 5) { field = 2; ctx->recursive = !ctx->recursive; continue; }
-			if (wy == 6) { field = 3; ctx->case_sens = !ctx->case_sens; continue; }
-			if (wy == 7) { field = 4; ctx->skip_hidden = !ctx->skip_hidden; continue; }
+			if (ui_tf_handle_mouse(&tf_form, wy, wx)) { field = 2; continue; }
+			if (wy == 7) { field = 3; ctx->recursive = !ctx->recursive; continue; }
+			if (wy == 8) { field = 4; ctx->case_sens = !ctx->case_sens; continue; }
+			if (wy == 9) { field = 5; ctx->skip_hidden = !ctx->skip_hidden; continue; }
 			int hit = ui_btns_hit_test(&btns, wy, wx);
-			if (hit == 0) { field = 5; ev.action = ACT_ENTER; }
+			if (hit == 0) { field = 6; ev.action = ACT_ENTER; }
 			else if (hit == 1) { curs_set(0); delwin(win); touchwin(stdscr); return 0; }
 			else continue;
 		}
 		if (ev.action == ACT_ESC) { curs_set(0); delwin(win); touchwin(stdscr); return 0; }
-		if (ev.action == ACT_ENTER || ((field == 5 || field == 6) && ev.action == ACT_CHAR && ev.ch == ' ')) {
-			if (field == 6) { curs_set(0); delwin(win); touchwin(stdscr); return 0; }
+		if (ev.action == ACT_ENTER || ((field == 6 || field == 7) && ev.action == ACT_CHAR && ev.ch == ' ')) {
+			if (field == 7) { curs_set(0); delwin(win); touchwin(stdscr); return 0; }
 			wcstombs(ctx->mask, wmask, sizeof(ctx->mask) - 1); ctx->mask[sizeof(ctx->mask) - 1] = '\0';
 			wcstombs(ctx->text, wtext, sizeof(ctx->text) - 1); ctx->text[sizeof(ctx->text) - 1] = '\0';
+			wcstombs(ctx->formula, wform, sizeof(ctx->formula) - 1); ctx->formula[sizeof(ctx->formula) - 1] = '\0';
+			char *fp = ctx->formula; while (*fp == ' ' || *fp == '\t') fp++;
+			if (fp != ctx->formula) memmove(ctx->formula, fp, strlen(fp) + 1);
+			if (ctx->formula[0] == '=' && ctx->formula[1] != '=') memmove(ctx->formula, ctx->formula + 1, strlen(ctx->formula));
+			if (ctx->formula[0]) {
+				struct stat dst; memset(&dst, 0, sizeof(dst)); dst.st_mode = S_IFREG | 0644; dst.st_size = 1024; dst.st_mtime = ctx->now_ts;
+				char ferr[128] = "";
+				find_eval_formula(ctx, "sample.txt", "sample.txt", &dst, 0, ferr, sizeof(ferr));
+				if (ferr[0]) { ui_message("Formula Syntax Error", ferr); touchwin(win); field = 2; continue; }
+			}
 			curs_set(0); delwin(win); touchwin(stdscr); return 1;
 		}
-		if (ev.action == ACT_TAB || ev.action == ACT_DOWN) { field = (field + 1) % 7; continue; }
-		if (ev.action == ACT_UP || ev.action == ACT_SHIFT_TAB) { field = (field + 6) % 7; continue; }
-		if ((field == 5 || field == 6) && (ev.action == ACT_LEFT || ev.action == ACT_RIGHT)) { field = (field == 5) ? 6 : 5; continue; }
-		if (field >= 2 && field <= 4 && ev.action == ACT_CHAR && ev.ch == ' ') {
-			if (field == 2) ctx->recursive = !ctx->recursive;
-			else if (field == 3) ctx->case_sens = !ctx->case_sens;
-			else if (field == 4) ctx->skip_hidden = !ctx->skip_hidden;
+		if (ev.action == ACT_TAB || ev.action == ACT_DOWN) { field = (field + 1) % 8; continue; }
+		if (ev.action == ACT_UP || ev.action == ACT_SHIFT_TAB) { field = (field + 7) % 8; continue; }
+		if ((field == 6 || field == 7) && (ev.action == ACT_LEFT || ev.action == ACT_RIGHT)) { field = (field == 6) ? 7 : 6; continue; }
+		if (field >= 3 && field <= 5 && ev.action == ACT_CHAR && ev.ch == ' ') {
+			if (field == 3) ctx->recursive = !ctx->recursive;
+			else if (field == 4) ctx->case_sens = !ctx->case_sens;
+			else if (field == 5) ctx->skip_hidden = !ctx->skip_hidden;
 			continue;
 		}
 		if (field == 0) ui_tf_handle_event(&tf_mask, &ev);
 		else if (field == 1) ui_tf_handle_event(&tf_text, &ev);
+		else if (field == 2) ui_tf_handle_event(&tf_form, &ev);
 	}
 }
 
 int ui_find_files(const char *start_dir, char *out_path, size_t out_sz) {
 	if (!start_dir || !*start_dir) return 0;
-	static char last_mask[128] = "*", last_text[256] = "";
+	static char last_mask[128] = "*", last_text[256] = "", last_form[256] = "";
 	static int last_rec = 1, last_cs = 0, last_skip = 0;
 
 	FindCtx ctx; memset(&ctx, 0, sizeof(ctx));
+	ctx.now_ts = time(NULL);
 	snprintf(ctx.base_dir, sizeof(ctx.base_dir), "%s", start_dir);
 	snprintf(ctx.mask, sizeof(ctx.mask), "%s", last_mask);
 	snprintf(ctx.text, sizeof(ctx.text), "%s", last_text);
+	snprintf(ctx.formula, sizeof(ctx.formula), "%s", last_form);
 	ctx.recursive = last_rec; ctx.case_sens = last_cs; ctx.skip_hidden = last_skip;
 
 	if (!ui_find_prompt(&ctx)) return 0;
 	snprintf(last_mask, sizeof(last_mask), "%s", ctx.mask[0] ? ctx.mask : "*");
 	snprintf(last_text, sizeof(last_text), "%s", ctx.text);
+	snprintf(last_form, sizeof(last_form), "%s", ctx.formula);
 	last_rec = ctx.recursive; last_cs = ctx.case_sens; last_skip = ctx.skip_hidden;
 	if (ctx.mask[0] == '\0') strcpy(ctx.mask, "*");
 
@@ -301,7 +342,7 @@ int ui_find_files(const char *start_dir, char *out_path, size_t out_sz) {
 	snprintf(ctx.cur_dir, sizeof(ctx.cur_dir), "%s", ctx.base_dir);
 	find_draw_progress(&ctx, 1);
 
-	find_walk_dir(&ctx, ctx.base_dir, "");
+	find_walk_dir(&ctx, ctx.base_dir, "", 0);
 
 	if (ctx.prog_win) { delwin(ctx.prog_win); ctx.prog_win = NULL; touchwin(stdscr); refresh(); }
 	if (ctx.text[0] != '\0') {

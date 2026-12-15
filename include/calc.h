@@ -14,6 +14,16 @@ typedef struct {
 	double var_size;
 	double var_off;
 	double var_row;
+	double var_age;
+	double var_dir;
+	double var_link;
+	double var_depth;
+	double var_mode;
+	double var_uid;
+	double var_gid;
+	char var_name[256];
+	char var_ext[64];
+	char var_path[512];
 	double col_vals[CALC_MAX_COLS];
 	int col_count;
 	char var_sel[1024];
