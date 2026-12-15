@@ -2354,7 +2354,7 @@ int main(int argc, char **argv) {
 						is_file = 1;
 						char fp[MAX_PATH * 2]; panel_entry_full_path(active_panel, active_panel->selected, fp, sizeof(fp));
 						snprintf(active_panel->parent_name, MAX_FILENAME, "%s", cur->name);
-						ui_table_file(fp); reload_panels_keep_cursor();
+						g_suppress_panel_redraw = 1; ui_table_file(fp); g_suppress_panel_redraw = 0; reload_panels_keep_cursor();
 					}
 				}
 				if (!is_file) {
@@ -2364,7 +2364,7 @@ int main(int argc, char **argv) {
 						snprintf(fp, sizeof(fp), "%s/%s", active_panel->current_path, fname);
 						FILE *nf = fopen(fp, "ab"); if (nf) fclose(nf);
 						snprintf(active_panel->parent_name, MAX_FILENAME, "%s", fname);
-						ui_table_file(fp); reload_panels_keep_cursor();
+						g_suppress_panel_redraw = 1; ui_table_file(fp); g_suppress_panel_redraw = 0; reload_panels_keep_cursor();
 					}
 				}
 			}

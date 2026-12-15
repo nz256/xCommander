@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 #define CALC_STACK_MAX 8
-#define CALC_MAX_COLS  64
+#define CALC_MAX_COLS  4096
 
 typedef struct {
 	int rpn_mode;

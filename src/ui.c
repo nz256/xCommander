@@ -813,7 +813,10 @@ void ui_draw_status_toast(int width) {
 	attrset(A_NORMAL);
 }
 
+int g_suppress_panel_redraw = 0;
+
 void draw_screen(void) {
+	if (g_suppress_panel_redraw) return;
 	bkgd(COLOR_PAIR(1));
 	attrset(COLOR_PAIR(1));
 	int height, width;

@@ -2289,8 +2289,7 @@ static void ed_calc_action(EditorState *ed, int interactive) {
 				wchar_t wsub[512]; int slen = end_x - start_x;
 				wmemcpy(wsub, ln->text + start_x, (size_t)slen); wsub[slen] = L'\0';
 				wcstombs(line_expr, wsub, sizeof(line_expr) - 1);
-				rep_start = start_x;
-				rep_end = end_x;
+				if (!interactive) { rep_start = start_x; rep_end = end_x; }
 			}
 		}
 	}

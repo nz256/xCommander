@@ -297,7 +297,7 @@ static void tbl_init_new_dialog(TableState *ts) {
 		rows = 10;
 	}
 	if (cols < 1) cols = 1;
-	if (cols > 64) cols = 64;
+	if (cols > CALC_MAX_COLS) cols = CALC_MAX_COLS;
 	if (rows < 1) rows = 1;
 	if (rows > 1000) rows = 1000;
 	const char *dot = strrchr(ts->filepath, 46);
@@ -875,6 +875,7 @@ static void tbl_show_col_stats(const TableState *ts) {
 }
 
 static void tbl_draw(const TableState *ts, int h, int w) {
+	clearok(stdscr, FALSE);
 	bkgd(COLOR_PAIR(1));
 	attrset(COLOR_PAIR(2)); mvhline(0, 0, 32, w);
 	const char *bn = strrchr(ts->filepath, 47); bn = bn ? bn + 1 : ts->filepath;
@@ -1128,14 +1129,16 @@ static void tbl_batch_eval_column(TableState *ts) {
 			if (!pushed) { tbl_push_undo(ts); pushed = 1; }
 			tbl_set_cell_raw(ts, r, ts->cur_col, out);
 			ok_cnt++;
-		} else if (!first_err[0]) {
+		} else {
 			snprintf(first_err, sizeof(first_err), "Row %d: %s", r + 1, err);
+			ts->cur_row = r;
+			break;
 		}
 	}
 	if (use_prog) progress_close(&prog);
 	if (pushed) tbl_recalc_widths(ts);
 	if (cancelled) ui_set_status_toast("Cancelled (partial result kept, Ctrl+Z to undo)", 3, 86);
-	else if (first_err[0]) ui_message("Formula Error", first_err);
+	else if (first_err[0]) { int th, tw; getmaxyx(stdscr, th, tw); tbl_draw(ts, th, tw); wnoutrefresh(stdscr); doupdate(); ui_message("Formula Error", first_err); }
 	else if (ok_cnt > 0) {
 		char toast[64]; snprintf(toast, sizeof(toast), "Evaluated %d cell(s)", ok_cnt);
 		ui_set_status_toast(toast, 3, 12);
@@ -1553,7 +1556,7 @@ void ui_table_file(const char *filepath) {
 				if (*fq == '=' && min_r < ts.row_count) {
 					CalcContext ctx; calc_ctx_init(&ctx); tbl_load_row_vars_at(&ts, min_r, &ctx);
 					double v = 0.0; char err[128] = "";
-					if (!calc_eval(&ctx, fq + 1, &v, err, sizeof(err))) { ui_message("Filter Formula Error", err); ts.filter_query[0] = 0; }
+					if (!calc_eval(&ctx, fq + 1, &v, err, sizeof(err))) { tbl_draw(&ts, h, w); wnoutrefresh(stdscr); doupdate(); ui_message("Filter Formula Error", err); ts.filter_query[0] = 0; }
 				}
 				if (ts.filter_query[0] && !tbl_row_matches_filter(&ts, ts.cur_row)) {
 					for (int rr = min_r; rr < ts.row_count; rr++) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; ts.top_row = rr; break; }
