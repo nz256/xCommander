@@ -88,7 +88,7 @@ make
 | `Alt+F8` (in editor) | Go to line (or `line:col`) dialog |
 | `F5` / `F6` | Copy (or extract from archive) / Move or rename (supports wildcard masks `test.*`, `*.bak` & relative paths) |
 | `Alt+F6` | Make Symbolic (`ln -s`) or Hard (`ln`) link (supports `sudo` elevation) |
-| `Shift+F5` / `Shift+F6` | Copy / Rename single file in-place (prefills filename only; group unchanged) |
+| `Shift+F5` / `Shift+F6` | Copy / Rename single file in-place (on 2+ selected items or `F9` -> `Files` -> `Batch Rename...`: interactive **Batch Rename** with `[N]`, `[N1-5]`, `[E]`, `[C]`, `[Y]`, `[M]`, `[D]`, `[H]`, `[m]`, `[S]`, `[YMD]`, `[HMS]` masks, RegExp search/replace, UTF-8 case conversion, conflict check, and live `Old -> New` preview) |
 | `Shift+F1` / `Alt+F5` | Pack selected items to archive (`.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst`, `.7z`) |
 | `F7` / `F8` / `Shift+F8` | Create directory / Move to system Trash (or delete in archive) / Permanent delete |
 | `Ctrl+Alt+Shift+F8` | Wipe (secure delete: 1-pass `/dev/urandom` rounded up to 4 KB blocks + longer random rename) |

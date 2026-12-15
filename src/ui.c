@@ -2949,7 +2949,7 @@ void ui_help(void) {
 		"  Shift+F4           Create new file in Editor (Down / [v]: history & dir files)",
 		"  Alt+Shift+F4       Open/Create CSV/TSV Table Editor (F1 Help, Ctrl+F Filter, F6 Sort)",
 		"  F5 / F6            Copy / Move or rename (masks test.*, *.bak & progress bar)",
-		"  Shift+F5 / F6      Copy / Rename in-place (Down / [v]: subdirs & history)",
+		"  Shift+F5 / F6      Copy / Rename in-place (2+ selected or F9->Files: Batch Rename)",
 		"  Alt+F6             Make symbolic (ln -s) or hard (ln) link",
 		"  F7 / F8 / Sh+F8    MkDir / Trash / Permanent Delete (with progress bar)",
 		"  Ctrl+Alt+Shift+F8  Wipe (1-pass urandom 4KB-padded + longer random rename)",

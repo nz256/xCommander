@@ -8,6 +8,7 @@
 | :--- | :---: | :--- |
 | `src/archive.c` | 457 |  |
 | `src/attrs.c` | 367 |  |
+| `src/batch_rename.c` | 418 |  |
 | `src/calc.c` | 605 |  |
 | `src/calc_str.c` | 232 |  |
 | `src/cmdline.c` | 250 |  |
@@ -18,7 +19,7 @@
 | `src/info_panel.c` | 264 | Quick view (`Ctrl+Q`) and file/filesystem info panel (`Ctrl+I`) |
 | `src/input.c` | 633 | Raw terminal input, Kitty keyboard protocol (`CSI u`), mouse & modifier tracking, macro recording/playback hooks |
 | `src/kitty_gfx.c` | 351 | Native Kitty graphics protocol rendering (`PNG`, `JPG`, `WebP`, `PPM`/`PAM`) |
-| `src/main.c` | 2587 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
+| `src/main.c` | 2595 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
 | `src/menu_bar.c` | 134 | Top dropdown menu bar (`F9`) and User Menu (`F2`) |
 | `src/panel.c` | 650 | Directory loading (`load_directory`), sorting, file marking, directory comparison, temp panels |
 | `src/plugins.c` | 319 |  |
@@ -46,6 +47,7 @@
 | `CmdHistoryEntry` | `include/xc.h:53-57` |
 | `DirHistoryEntry` | `include/xc.h:61-64` |
 | `FileHistoryEntry` | `include/xc.h:68-74` |
+| `RenItem` | `src/batch_rename.c:22-29` |
 | `EditorLine` | `src/editor.c:23-27` |
 | `EditorSnap` | `src/editor.c:29-35` |
 | `SyntaxLang` | `src/editor.c:48-55` |
@@ -54,7 +56,7 @@
 | `FindResult` | `src/find.c:30-36` |
 | `FindCtx` | `src/find.c:38-54` |
 | `ScanUi` | `src/info_panel.c:51-56` |
-| `StartupOpts` | `src/main.c:806-830` |
+| `StartupOpts` | `src/main.c:807-831` |
 | `PluginItem` | `src/plugins.c:20-26` |
 | `TableRow` | `src/table_view.c:24-28` |
 | `TableState` | `src/table_view.c:30-63` |
@@ -70,7 +72,7 @@
 | `3` | `find.c`, `ui.c`, `widgets.c` | Marked files / list selection |
 | `4` | `attrs.c`, `editor.c`, `exec.c`, `ui.c` | Marked file under cursor |
 | `5` | `attrs.c`, `calc.c`, `editor.c`, `exec.c`, `find.c`, `info_panel.c`, `progress.c`, `ui.c`, `widgets.c` | Modal dialog background |
-| `6` | `editor.c`, `sudo_helper.c`, `table_view.c`, `ui.c`, `viewer.c`, `widgets.c` | Cmdline & F-key numbers |
+| `6` | `batch_rename.c`, `editor.c`, `sudo_helper.c`, `table_view.c`, `ui.c`, `viewer.c`, `widgets.c` | Cmdline & F-key numbers |
 | `7` | `table_view.c`, `ui.c`, `viewer.c` | Directories |
 | `8` | `ui.c` | Executables |
 | `9` | `menu_bar.c`, `ui.c` |  |
@@ -81,7 +83,7 @@
 | `14` | `editor.c`, `ui.c` |  |
 | `15` | `editor.c`, `ui.c` |  |
 | `16` | `editor.c`, `ui.c` |  |
-| `17` | `calc.c`, `editor.c`, `sudo_helper.c`, `ui.c` | Errors / warn dialogs |
+| `17` | `batch_rename.c`, `calc.c`, `editor.c`, `sudo_helper.c`, `ui.c` | Errors / warn dialogs |
 | `18` | `ui.c` |  |
 | `19` | `ui.c` |  |
 | `20` | `ui.c` | Auto-colorize extensions base (20..51) |
@@ -98,6 +100,9 @@
 
 ### `src/attrs.c`
 - **Public:** `ui_file_attributes` (:112), `panel_calc_dir_sizes` (:329)
+
+### `src/batch_rename.c`
+- **Public:** `ui_batch_rename_panel` (:239)
 
 ### `src/calc.c`
 - **Public:** `calc_ctx_init` (:19), `calc_eval` (:349), `calc_format_number` (:365), `calc_format_all` (:371), `calc_eval_any` (:432), `ui_calc_dialog` (:451)
@@ -135,8 +140,8 @@
 - **Key internal:** `b64_encode` (:15)
 
 ### `src/main.c`
-- **Public:** `ctrl_sock_handle` (:1255), `main` (:1375)
-- **Key internal:** `track_panel_dirs` (:299), `reload_panels_keep_cursor` (:660), `run_command_to_editor` (:676), `run_multiline_script` (:762), `ctrl_sock_cleanup` (:972), `ctrl_sock_init` (:977), `ctrl_sock_exec_legacy` (:995), `ctrl_sock_exec_one` (:1166), `xc_sock_try` (:1297), `panels_calc_selected_size` (:1345), `panels_open_calculator` (:1363)
+- **Public:** `ctrl_sock_handle` (:1256), `main` (:1376)
+- **Key internal:** `track_panel_dirs` (:300), `reload_panels_keep_cursor` (:661), `run_command_to_editor` (:677), `run_multiline_script` (:763), `ctrl_sock_cleanup` (:973), `ctrl_sock_init` (:978), `ctrl_sock_exec_legacy` (:996), `ctrl_sock_exec_one` (:1167), `xc_sock_try` (:1298), `panels_calc_selected_size` (:1346), `panels_open_calculator` (:1364)
 
 ### `src/menu_bar.c`
 - **Public:** `ui_top_menu` (:38)

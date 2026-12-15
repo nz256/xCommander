@@ -30,6 +30,7 @@
 #include "viewer.h"
 #include "editor.h"
 #include "table_view.h"
+#include "batch_rename.h"
 #include "calc.h"
 
 Panel left_panel, right_panel;
@@ -2133,6 +2134,7 @@ int main(int argc, char **argv) {
 			else if (ma == MB_F_APPLY)   ev.action = ACT_CTRL_G;
 			else if (ma == MB_F_ATTRS)   ev.action = ACT_CTRL_A;
 			else if (ma == MB_F_DIRSIZE)   ev.action = ACT_F3;
+			else if (ma == MB_F_BATCH_REN) { if (ui_batch_rename_panel(active_panel) > 0) reload_panels_keep_cursor(); continue; }
 			else if (ma == MB_F_FIND)      ev.action = ACT_ALT_F7;
 			else if (ma == MB_F_PACK)      ev.action = ACT_SHIFT_F1;
 			else if (ma == MB_F_TABLE)     ev.action = ACT_ALT_SHIFT_F4;
@@ -2346,13 +2348,19 @@ int main(int argc, char **argv) {
 			if (make_link_items(active_panel, oth) > 0) reload_panels_keep_cursor();
 		}
 		else if (ev.action == ACT_SHIFT_F6) {
-			Panel *oth = (active_panel == &left_panel) ? &right_panel : &left_panel;
-			int ps = active_panel->selected;
-			if (move_items_inplace(active_panel, oth) > 0) {
-				for (int i = 0; i < active_panel->count; i++) active_panel->files[i].is_selected = 0;
-				load_directory(&left_panel);
-				load_directory(&right_panel);
-				if (active_panel->count > 0) active_panel->selected = (ps < active_panel->count) ? ps : (active_panel->count - 1);
+			int scnt = 0;
+			for (int i = 0; i < active_panel->count; i++) if (active_panel->files[i].is_selected && strcmp(active_panel->files[i].name, "..") != 0) scnt++;
+			if (scnt >= 2 && active_panel->archive_file[0] == '\0' && !active_panel->is_temp) {
+				if (ui_batch_rename_panel(active_panel) > 0) reload_panels_keep_cursor();
+			} else {
+				Panel *oth = (active_panel == &left_panel) ? &right_panel : &left_panel;
+				int ps = active_panel->selected;
+				if (move_items_inplace(active_panel, oth) > 0) {
+					for (int i = 0; i < active_panel->count; i++) active_panel->files[i].is_selected = 0;
+					load_directory(&left_panel);
+					load_directory(&right_panel);
+					if (active_panel->count > 0) active_panel->selected = (ps < active_panel->count) ? ps : (active_panel->count - 1);
+				}
 			}
 		}
 		else if (ev.action == ACT_F5) {
