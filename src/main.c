@@ -823,6 +823,7 @@ typedef struct {
 	int dialog_buttons;
 	int dialog_image;
 	int calc_mode;
+	int popup_mode;
 	const char *eval_expr;
 	const char *dialog_menu_items[128];
 	int dialog_menu_count;
@@ -841,7 +842,7 @@ static void print_cli_help(const char *prog) {
 	printf("Options:\n");
 	printf("  -e[LINE[:POS]] [FILE], --edit  Open FILE (or '-' for stdin) in built-in editor\n");
 	printf("  -v[LINE] [FILE], --view        Open FILE (or '-' for stdin) in built-in viewer\n");
-	printf("      --calc, --rpn              Open interactive ALG/RPN calculator overlay\n");
+	printf("      --calc, --rpn [--popup]    Open interactive ALG/RPN calculator (or compact window)\n");
 	printf("  -E, --eval EXPR                Evaluate math/RPN/string expression and print result\n");
 	printf("  -D, --dialog [msg|confirm|input|menu|form] ...    Show TUI dialog (outputs choice/text)\n");
 	printf("      --bg COLOR                 Dialog background (name, 0..255, or #RRGGBB)\n");
@@ -876,6 +877,7 @@ static int parse_startup_args(int argc, char **argv, StartupOpts *opts) {
 		}
 		if (strcmp(argv[i], "--calc") == 0) { opts->calc_mode = 1; continue; }
 		if (strcmp(argv[i], "--rpn") == 0) { opts->calc_mode = 2; continue; }
+		if (strcmp(argv[i], "--popup") == 0) { opts->popup_mode = 1; continue; }
 		if ((strcmp(argv[i], "-E") == 0 || strcmp(argv[i], "--eval") == 0) && i + 1 < argc) { opts->eval_expr = argv[++i]; continue; }
 		if (strncmp(argv[i], "--eval=", 7) == 0) { opts->eval_expr = argv[i] + 7; continue; }
 		if (strcmp(argv[i], "--bg") == 0 && i + 1 < argc) {
@@ -1388,6 +1390,22 @@ int main(int argc, char **argv) {
 	int arg_res = parse_startup_args(argc, argv, &opts);
 	if (arg_res != 0) return (arg_res > 0) ? 0 : 1;
 	if (opts.send_cmd) return run_send_client(opts.send_cmd);
+	if (opts.calc_mode && opts.popup_mode && !getenv("XC_IN_POPUP")) {
+		char self[MAX_PATH];
+		ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+		if (len > 0) {
+			self[len] = '\0';
+			setenv("XC_IN_POPUP", "1", 1);
+			const char *mode_arg = (opts.calc_mode == 2) ? "--rpn" : "--calc";
+			if (system("command -v kitty >/dev/null 2>&1") == 0) {
+				execlp("kitty", "kitty", "-o", "initial_window_width=82c", "-o", "initial_window_height=22c", "--title", "xCommander Calculator", self, mode_arg, (char *)NULL);
+			} else if (system("command -v xfce4-terminal >/dev/null 2>&1") == 0) {
+				execlp("xfce4-terminal", "xfce4-terminal", "--geometry=82x22", "-T", "xCommander Calculator", "-e", self, mode_arg, (char *)NULL);
+			} else if (system("command -v xterm >/dev/null 2>&1") == 0) {
+				execlp("xterm", "xterm", "-geometry", "82x22", "-T", "xCommander Calculator", "-e", self, mode_arg, (char *)NULL);
+			}
+		}
+	}
 	if (opts.eval_expr) {
 		setlocale(LC_ALL, "");
 		CalcContext *ctx = calc_global_ctx();

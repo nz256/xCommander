@@ -461,9 +461,11 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 
 	while (1) {
 		int th, tw; getmaxyx(stdscr, th, tw);
-		int w = tw - 6; if (w > 78) w = 78; if (w < 46) w = 46;
-		int h = 16;
-		if (h > th - 2) h = th - 2;
+		int is_pop = (getenv("XC_IN_POPUP") != NULL);
+		if (is_pop) { bkgd(COLOR_PAIR(5)); werase(stdscr); }
+		int w = is_pop ? tw : (tw - 6); if (!is_pop) { if (w > 78) w = 78; if (w < 46) w = 46; }
+		int h = is_pop ? th : 21;
+		if (!is_pop && h > th - 2) h = th - 2;
 		int x = (tw - w) / 2, y = (th - h) / 2;
 
 		CalcContext view_ctx = *ctx;
@@ -495,15 +497,43 @@ int ui_calc_dialog(const char *initial_expr, const char *ctx_hint, char *out_str
 		ry += 2;
 
 		if (ctx->rpn_mode) {
-			const char *snames[4] = { "T", "Z", "Y", "X" };
-			for (int k = 0; k < 4 && ry < y + h - 6; k++, ry++) {
-				int sidx = 3 - k;
-				char sb[64] = "---";
-				if (sidx < view_ctx.stack_len) calc_format_number(view_ctx.stack[sidx], sb, sizeof(sb));
+			int show_levels = (h >= 20) ? 8 : 4;
+			const char *snames8[8] = { "8", "7", "6", "5", "T", "Z", "Y", "X" };
+			for (int k = 0; k < show_levels && ry < y + h - 7; k++, ry++) {
+				int sidx = (show_levels - 1) - k;
+				char sb[96] = "---";
+				if (sidx < view_ctx.stack_len) {
+					double sv = view_ctx.stack[sidx];
+					char d1[48], h1[48], b1[64], z1[48];
+					calc_format_all(sv, d1, sizeof(d1), h1, sizeof(h1), b1, sizeof(b1), z1, sizeof(z1));
+					if (fabs(sv - round(sv)) < 1e-11 && fabs(sv) < 1e15)
+						snprintf(sb, sizeof(sb), "%-22s  (%s)", d1, h1);
+					else
+						snprintf(sb, sizeof(sb), "%s", d1);
+				}
 				attrset((sidx == 0) ? (COLOR_PAIR(5) | A_BOLD) : COLOR_PAIR(5));
-				mvprintw(ry, x + 3, "%s: %-*.*s", snames[k], w - 8, w - 8, sb);
+				mvprintw(ry, x + 3, "%s: %-*.*s", snames8[(8 - show_levels) + k], w - 8, w - 8, sb);
+			}
+			if (ry < y + h - 6) {
+				attrset(COLOR_PAIR(5));
+				mvprintw(ry++, x + 3, "%-*.*s", w - 6, w - 6, "RPN : dup swap drop over rot clear neg ~ | F8: Clear stack");
 			}
 		} else {
+			int show_levels = (h >= 20) ? 4 : 0;
+			const char *snames4[4] = { "T", "Z", "Y", "X" };
+			for (int k = 0; k < show_levels && ry < y + h - 10; k++, ry++) {
+				int sidx = (show_levels - 1) - k;
+				char sb[96] = "---";
+				if (sidx < view_ctx.stack_len) {
+					double sv = view_ctx.stack[sidx];
+					char d1[48], h1[48], b1[64], z1[48];
+					calc_format_all(sv, d1, sizeof(d1), h1, sizeof(h1), b1, sizeof(b1), z1, sizeof(z1));
+					if (fabs(sv - round(sv)) < 1e-11 && fabs(sv) < 1e15) snprintf(sb, sizeof(sb), "%-22s  (%s)", d1, h1);
+					else snprintf(sb, sizeof(sb), "%s", d1);
+				}
+				attrset((sidx == 0) ? (COLOR_PAIR(5) | A_BOLD) : COLOR_PAIR(5));
+				mvprintw(ry, x + 3, "%s: %-*.*s", snames4[k], w - 8, w - 8, sb);
+			}
 			attrset(COLOR_PAIR(5));
 			mvprintw(ry++, x + 3, "%-*.*s", w - 6, w - 6, "Ops : + - * / % ^  | Bitwise: & | ~ << >> xor(a,b)");
 			mvprintw(ry++, x + 3, "%-*.*s", w - 6, w - 6, "Func: sqrt cbrt sin cos tan ln log log2 exp abs round");

@@ -9,7 +9,7 @@
 | `src/archive.c` | 457 |  |
 | `src/attrs.c` | 367 |  |
 | `src/batch_rename.c` | 418 |  |
-| `src/calc.c` | 605 |  |
+| `src/calc.c` | 635 |  |
 | `src/calc_str.c` | 232 |  |
 | `src/cmdline.c` | 250 |  |
 | `src/editor.c` | 3249 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
@@ -19,7 +19,7 @@
 | `src/info_panel.c` | 264 | Quick view (`Ctrl+Q`) and file/filesystem info panel (`Ctrl+I`) |
 | `src/input.c` | 633 | Raw terminal input, Kitty keyboard protocol (`CSI u`), mouse & modifier tracking, macro recording/playback hooks |
 | `src/kitty_gfx.c` | 351 | Native Kitty graphics protocol rendering (`PNG`, `JPG`, `WebP`, `PPM`/`PAM`) |
-| `src/main.c` | 2625 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
+| `src/main.c` | 2643 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
 | `src/menu_bar.c` | 134 | Top dropdown menu bar (`F9`) and User Menu (`F2`) |
 | `src/panel.c` | 650 | Directory loading (`load_directory`), sorting, file marking, directory comparison, temp panels |
 | `src/plugins.c` | 319 |  |
@@ -56,7 +56,7 @@
 | `FindResult` | `src/find.c:30-36` |
 | `FindCtx` | `src/find.c:38-54` |
 | `ScanUi` | `src/info_panel.c:51-56` |
-| `StartupOpts` | `src/main.c:807-833` |
+| `StartupOpts` | `src/main.c:807-834` |
 | `PluginItem` | `src/plugins.c:20-26` |
 | `TableRow` | `src/table_view.c:24-28` |
 | `TableState` | `src/table_view.c:30-63` |
@@ -140,8 +140,8 @@
 - **Key internal:** `b64_encode` (:15)
 
 ### `src/main.c`
-- **Public:** `ctrl_sock_handle` (:1264), `main` (:1384)
-- **Key internal:** `track_panel_dirs` (:300), `reload_panels_keep_cursor` (:661), `run_command_to_editor` (:677), `run_multiline_script` (:763), `ctrl_sock_cleanup` (:981), `ctrl_sock_init` (:986), `ctrl_sock_exec_legacy` (:1004), `ctrl_sock_exec_one` (:1175), `xc_sock_try` (:1306), `panels_calc_selected_size` (:1354), `panels_open_calculator` (:1372)
+- **Public:** `ctrl_sock_handle` (:1266), `main` (:1386)
+- **Key internal:** `track_panel_dirs` (:300), `reload_panels_keep_cursor` (:661), `run_command_to_editor` (:677), `run_multiline_script` (:763), `ctrl_sock_cleanup` (:983), `ctrl_sock_init` (:988), `ctrl_sock_exec_legacy` (:1006), `ctrl_sock_exec_one` (:1177), `xc_sock_try` (:1308), `panels_calc_selected_size` (:1356), `panels_open_calculator` (:1374)
 
 ### `src/menu_bar.c`
 - **Public:** `ui_top_menu` (:38)
