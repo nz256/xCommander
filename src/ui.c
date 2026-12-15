@@ -2302,7 +2302,41 @@ int ui_try_builtin_dialog_cmd(const char *raw_cmd) {
 	return 1;
 }
 
-static int ui_input_ex(const char *title, const char *prompt, char *buf, int max_len, int max_w) {
+static void get_user_menu_path(char *out, size_t out_size);
+static void named_hist_path(const char *tag, char *out, size_t sz) {
+	char mp[MAX_PATH + 32]; get_user_menu_path(mp, sizeof(mp));
+	char *sl = strrchr(mp, '/');
+	if (sl) { *sl = '\0'; snprintf(out, sz, "%s/hist_%s", mp, tag); }
+	else snprintf(out, sz, "/tmp/xc_hist_%s", tag);
+}
+
+static int named_hist_load(const char *tag, char out[64][MAX_PATH]) {
+	if (!tag || !tag[0]) return 0;
+	char hp[MAX_PATH + 64]; named_hist_path(tag, hp, sizeof(hp));
+	FILE *f = fopen(hp, "r"); if (!f) return 0;
+	int cnt = 0; char ln[MAX_PATH];
+	while (fgets(ln, sizeof(ln), f) && cnt < 64) {
+		ln[strcspn(ln, "\r\n")] = '\0';
+		if (ln[0]) snprintf(out[cnt++], MAX_PATH, "%s", ln);
+	}
+	fclose(f); return cnt;
+}
+
+static void named_hist_save(const char *tag, const char *val) {
+	if (!tag || !tag[0] || !val || !val[0]) return;
+	char old[64][MAX_PATH]; int oc = named_hist_load(tag, old);
+	char hp[MAX_PATH + 64]; named_hist_path(tag, hp, sizeof(hp));
+	FILE *f = fopen(hp, "w"); if (!f) return;
+	fprintf(f, "%s\n", val);
+	int saved = 1;
+	for (int i = 0; i < oc && saved < 64; i++) {
+		if (strcmp(old[i], val) == 0) continue;
+		fprintf(f, "%s\n", old[i]); saved++;
+	}
+	fclose(f);
+}
+
+static int ui_input_ex_hist(const char *title, const char *prompt, char *buf, int max_len, int max_w, const char *hist_tag) {
 	int height, width;
 	getmaxyx(stdscr, height, width);
 
@@ -2323,10 +2357,11 @@ static int ui_input_ex(const char *title, const char *prompt, char *buf, int max
 	int len = (conv == (size_t)-1) ? 0 : (int)conv;
 	wbuf[len] = L'\0';
 
-	int field_w = box_w - 6;
+	char hist[64][MAX_PATH]; int hcnt = named_hist_load(hist_tag, hist), hidx = -1;
+	wchar_t saved_wbuf[MAX_PATH]; wcsncpy(saved_wbuf, wbuf, MAX_PATH - 1); saved_wbuf[MAX_PATH - 1] = L'\0';
+	int field_w = (hcnt > 0) ? (box_w - 8) : (box_w - 6);
 	UiTextField tf;
-	ui_tf_init(&tf, wbuf, MAX_PATH - 2, 1);
-	ui_tf_set_bounds(&tf, 2, 3, field_w);
+	ui_tf_init(&tf, wbuf, MAX_PATH - 2, 1); ui_tf_set_bounds(&tf, 2, 3, field_w);
 
 	const char *btn_labels[2] = { "[ OK ]", "[ Cancel ]" };
 	int total_btn_w = 6 + 4 + 10;
@@ -2341,10 +2376,11 @@ static int ui_input_ex(const char *title, const char *prompt, char *buf, int max
 	while (1) {
 		werase(win);
 		draw_win_box(win);
-		mvwprintw(win, 0, 2, " %s ", title);
+		if (hcnt > 0) mvwprintw(win, 0, 2, " %s [Up/Down:Hist] ", title); else mvwprintw(win, 0, 2, " %s ", title);
 		mvwprint_utf8(win, 1, 3, field_w, prompt);
 
 		ui_tf_draw(&tf, win, focus == 0);
+		if (hcnt > 0) { wattrset(win, COLOR_PAIR(6)); mvwaddstr(win, 2, 3 + field_w + 1, "▼"); wattrset(win, g_ui_theme.win_bg); }
 		btns.focus_idx = (focus == 1) ? 0 : ((focus == 2) ? 1 : -1);
 		ui_btns_draw(&btns, win);
 
@@ -2358,7 +2394,8 @@ static int ui_input_ex(const char *title, const char *prompt, char *buf, int max
 			int wy = ev.mouse_y - start_y;
 			int wx = ev.mouse_x - start_x;
 			if (wy < 0 || wy >= box_h || wx < 0 || wx >= box_w) { res = 0; break; }
-			if (ui_tf_handle_mouse(&tf, wy, wx)) { focus = 0; continue; }
+			if (hcnt > 0 && wy == 2 && wx >= 3 + field_w && wx <= 3 + field_w + 2) goto open_hist;
+			else if (ui_tf_handle_mouse(&tf, wy, wx)) { focus = 0; continue; }
 			int hit = ui_btns_hit_test(&btns, wy, wx);
 			if (hit == 0) { wcstombs(buf, wbuf, (size_t)max_len); buf[max_len - 1] = '\0'; res = 1; break; }
 			if (hit == 1) { res = 0; break; }
@@ -2367,6 +2404,35 @@ static int ui_input_ex(const char *title, const char *prompt, char *buf, int max
 		if (ev.action == ACT_ESC) { res = 0; break; }
 		if (ev.action == ACT_TAB) { focus = (focus + 1) % 3; continue; }
 		if (ev.action == ACT_SHIFT_TAB) { focus = (focus + 2) % 3; continue; }
+		if (hcnt > 0 && (ev.action == ACT_ALT_F8 || ev.action == ACT_F2)) {
+		open_hist:;
+			const char *ptrs[64]; for (int i = 0; i < hcnt; i++) ptrs[i] = hist[i];
+			char picked[MAX_PATH] = "";
+			if (ui_dialog_menu("Input History", ptrs, hcnt, picked, sizeof(picked))) {
+				size_t n = mbstowcs(wbuf, picked, MAX_PATH - 1); wbuf[n == (size_t)-1 ? 0 : n] = L'\0';
+				ui_tf_init(&tf, wbuf, MAX_PATH - 2, 1); ui_tf_set_bounds(&tf, 2, 3, field_w); focus = 0;
+			}
+			clearok(stdscr, TRUE); refresh(); touchwin(win);
+			continue;
+		}
+		if (focus == 0 && hcnt > 0 && ev.action == ACT_UP) {
+			if (hidx == -1) { wcsncpy(saved_wbuf, wbuf, MAX_PATH - 1); saved_wbuf[MAX_PATH - 1] = L'\0'; }
+			if (hidx + 1 < hcnt) {
+				hidx++; size_t n = mbstowcs(wbuf, hist[hidx], MAX_PATH - 1); wbuf[n == (size_t)-1 ? 0 : n] = L'\0';
+				ui_tf_init(&tf, wbuf, MAX_PATH - 2, 1); ui_tf_set_bounds(&tf, 2, 3, field_w);
+			}
+			continue;
+		}
+		if (focus == 0 && hcnt > 0 && ev.action == ACT_DOWN) {
+			if (hidx > 0) {
+				hidx--; size_t n = mbstowcs(wbuf, hist[hidx], MAX_PATH - 1); wbuf[n == (size_t)-1 ? 0 : n] = L'\0';
+				ui_tf_init(&tf, wbuf, MAX_PATH - 2, 1); ui_tf_set_bounds(&tf, 2, 3, field_w);
+			} else if (hidx == 0) {
+				hidx = -1; wcsncpy(wbuf, saved_wbuf, MAX_PATH - 1); wbuf[MAX_PATH - 1] = L'\0';
+				ui_tf_init(&tf, wbuf, MAX_PATH - 2, 1); ui_tf_set_bounds(&tf, 2, 3, field_w);
+			}
+			continue;
+		}
 		if (ev.action == ACT_DOWN) { focus = (focus == 0) ? 1 : 0; continue; }
 		if (ev.action == ACT_UP) { focus = 0; continue; }
 		if (ev.action == ACT_ENTER || ((focus == 1 || focus == 2) && ev.action == ACT_CHAR && ev.ch == L' ')) {
@@ -2384,18 +2450,27 @@ static int ui_input_ex(const char *title, const char *prompt, char *buf, int max
 		}
 	}
 
+	if (res && hist_tag && hist_tag[0]) named_hist_save(hist_tag, buf);
 	curs_set(0);
 	delwin(win);
 	touchwin(stdscr);
 	return res;
 }
 
+static int ui_input_ex(const char *title, const char *prompt, char *buf, int max_len, int max_w) {
+	return ui_input_ex_hist(title, prompt, buf, max_len, max_w, NULL);
+}
+
 int ui_input(const char *title, const char *prompt, char *buf, int max_len) {
-	return ui_input_ex(title, prompt, buf, max_len, 70);
+	return ui_input_ex_hist(title, prompt, buf, max_len, 70, NULL);
+}
+
+int ui_input_hist(const char *title, const char *prompt, char *buf, int max_len, const char *hist_tag) {
+	return ui_input_ex_hist(title, prompt, buf, max_len, 70, hist_tag);
 }
 
 int ui_input_narrow(const char *title, const char *prompt, char *buf, int max_len) {
-	return ui_input_ex(title, prompt, buf, max_len, 36);
+	return ui_input_ex_hist(title, prompt, buf, max_len, 36, NULL);
 }
 
 
@@ -2560,7 +2635,7 @@ static int ui_input_combo_ex(const char *title, const char *prompt, char *buf, i
 	size_t conv = mbstowcs(wbuf, buf, MAX_PATH - 1);
 	int len = (conv == (size_t)-1) ? 0 : (int)conv; wbuf[len] = L'\0';
 	int field_w = box_w - 9;
-	UiTextField tf; ui_tf_init(&tf, wbuf, MAX_PATH - 2, 1); ui_tf_set_bounds(&tf, 2, 3, field_w);
+	UiTextField tf; ui_tf_init(&tf, wbuf, MAX_PATH - 2, 1); ui_tf_set_bounds(&tf, 2, 3, field_w); ui_tf_set_bounds(&tf, 2, 3, field_w);
 
 	const char *btn_labels[2] = { "[ OK ]", "[ Cancel ]" };
 	int btn_x = (box_w - 20) / 2; if (btn_x < 2) btn_x = 2;
@@ -3050,7 +3125,7 @@ void ui_table_help(void) {
 		"  Bottom F1..F12 Bar Click any button to run its action",
 		"",
 		"=== 2. CLIPBOARD, EDITING & ROWS ===",
-		"  Enter              Edit current cell value (auto-quotes delimiters)",
+		"  Enter              Edit cell value (with persistent input history Up/Down/▼)",
 		"  Ctrl+C / Ctrl+X    Copy / Cut active cell or selected block as TSV",
 		"  Ctrl+V / Shift+Ins Smart paste TSV grid (or fill selection with single value)",
 		"  Delete             Clear active cell or selected block",
@@ -3064,7 +3139,7 @@ void ui_table_help(void) {
 		"  Alt+Left / Right   Decrease / increase current column width",
 		"  Ctrl+Z / Ctrl+R    Undo / Redo last table action (up to 128 steps)",
 		"  Ctrl+Alt+C / =     Calculator dialog / Instant cell eval (c0..cN, s0..sN, ans)",
-		"  Alt+=              Batch formula: Fill down or Evaluate column formulas",
+		"  Alt+= / Ctrl+D     Batch formula (with progress & Esc cancel) / Fill series",
 		"  F12 / Ctrl+I       Column statistics (Sum, Avg, Min, Max, Unique count)",
 		"  F2                 Save table to file (preserves delimiter, encoding & sudo)",
 		"",
@@ -3077,7 +3152,7 @@ void ui_table_help(void) {
 		"  F6                 3-state column sort (Asc ▲ -> Desc ▼ -> Reset original order)",
 		"  F7 / Shift+F7      Search text across table cells / Find next match",
 		"  Ctrl+F7            Find & Replace (with RegExp & Case) in table or block",
-		"  Ctrl+F / Esc       Filter rows by substring / Clear selection or filter",
+		"  Ctrl+F / Esc       Filter rows by substring or =formula (=c3>4.5) / Clear",
 		"  Shift+F2 / Alt+F2  Export table / filtered rows / selected block (CSV/XLSX/ODS/JSON/MD/HTML/DB)",
 		"  Mouse Click / Dbl  Select cell (Header: sort column) / Edit cell value",
 		"  F9                 Select / convert file code page (UTF-8, CP1251, CP866, etc.)",

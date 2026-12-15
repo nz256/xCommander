@@ -51,7 +51,7 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 
 | Key | Label | Action |
 | :--- | :--- | :--- |
-| `Enter` | — | Edit active cell value (auto-quotes delimiters and newlines per RFC 4180) |
+| `Enter` | — | Edit active cell value (auto-quotes delimiters and newlines per RFC 4180; includes persistent input history via `Up`/`Down` or `▼`) |
 | `Ctrl+C` / `Ctrl+X` | — | Copy / Cut active cell or selected block as TSV (compatible with Calc/Excel) |
 | `Ctrl+V` / `Shift+Ins` | — | Smart paste TSV grid with auto-expansion (or fill selected block with a single value) |
 | `Delete` | — | Clear active cell or selected block |
@@ -78,9 +78,9 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `F6` | `Sort` | 3-state sort by current column: **Ascending (`▲`) -> Descending (`▼`) -> Reset** to original row order (auto-detects numeric vs text values) |
 | `F7` / `Shift+F7` | `Search` / `Next` | Search text across all table cells / Jump to next match |
 | `Ctrl+F7` | `Replace` | Find & Replace across table or selected block (supports `Case sensitive` & `RegExp` with `$1..$9`) |
-| `Ctrl+F` / `Esc` | — | Filter rows by substring (case-insensitive across all columns; shows `[Filter:query N/Total]`) / Clear active filter |
+| `Ctrl+F` / `Esc` | — | Filter rows by case-insensitive substring or `=formula` (e.g. `=c3 > 4.5`, `=c1 >= 10 && c2 < 50`, with persistent history `Up`/`Down` or `▼`) / Clear selection or active filter |
 | `F9` | `CodePg` | Select or convert file code page |
 | `F12` / `Ctrl+I` | `Stats` | Show column statistics popup (`Total rows`, `Non-empty`, `Unique`, `Numeric count`, `Sum`, `Average`, `Min`, `Max`) |
 | `Ctrl+Alt+C` / `Ctrl+Alt+=` | — | Open ALG/RPN Calculator (`c0`/`s0` = row `#`, `c1..c64` numeric, `s1..s64` text columns; `Ctrl+J` writes to cell) / Evaluate active cell formula in place ([docs/CALC.md](CALC.md)) |
-| `Alt+=` | — | Batch formula menu: fill current formula down or evaluate all formulas in column |
+| `Alt+=` / `Ctrl+D` | — | Batch formula & series menu (fill formula down, evaluate column formulas with progress bar & `Esc` cancel, or `Ctrl+D` Fill Series / auto-numbering `start, step` / `ID-001, 1`) |
 | `F10` / `Esc` | `Quit` | Exit Table Editor (prompts if modified) |

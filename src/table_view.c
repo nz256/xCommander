@@ -1036,7 +1036,7 @@ static int tbl_cell_looks_like_formula(const char *s) {
 
 static void tbl_fill_series(TableState *ts) {
 	char spec[128] = "1, 1";
-	if (!ui_input("Fill Series / Numbering (Ctrl+D)", "Start, Step (e.g. 1, 1 or 10, 5 or ID-001, 1):", spec, sizeof(spec)) || !spec[0]) return;
+	if (!ui_input_hist("Fill Series / Numbering (Ctrl+D)", "Start, Step (e.g. 1, 1 or 10, 5 or ID-001, 1):", spec, sizeof(spec), "tbl_series") || !spec[0]) return;
 	char *comma = strrchr(spec, ',');
 	double step = 1.0;
 	if (comma) {
@@ -1547,7 +1547,7 @@ void ui_table_file(const char *filepath) {
 		else if (ev.action == ACT_F2) tbl_save_file(&ts);
 		else if (ev.action == ACT_SHIFT_F2) tbl_export_smart(&ts, NULL);
 		else if (ev.action == ACT_ALT_F2) tbl_export_menu(&ts); else if (ev.action == ACT_CTRL_F) {
-			if (ui_input("Filter Rows (Ctrl+F)", "Substring or =formula (e.g. =c3 > 4.5, empty = show all):", ts.filter_query, sizeof(ts.filter_query))) {
+			if (ui_input_hist("Filter Rows (Ctrl+F)", "Substring or =formula (e.g. =c3 > 4.5, empty = show all):", ts.filter_query, sizeof(ts.filter_query), "tbl_filter")) {
 				int min_r = ts.has_header ? 1 : 0;
 				const char *fq = ts.filter_query; while (*fq == ' ' || *fq == '\t') fq++;
 				if (*fq == '=' && min_r < ts.row_count) {
@@ -1582,7 +1582,7 @@ void ui_table_file(const char *filepath) {
 		} else if (ev.action == ACT_CTRL_F7) {
 			tbl_find_and_replace(&ts);
 		} else if (ev.action == ACT_F7 || (ev.action == ACT_SHIFT_F7 && ts.search_query[0])) {
-			int ok_s = (ev.action == ACT_SHIFT_F7) ? 1 : (ui_input("Search Table (F7)", "Text to find in cells:", ts.search_query, sizeof(ts.search_query)) && ts.search_query[0]);
+			int ok_s = (ev.action == ACT_SHIFT_F7) ? 1 : (ui_input_hist("Search Table (F7)", "Text to find in cells:", ts.search_query, sizeof(ts.search_query), "tbl_search") && ts.search_query[0]);
 			if (ok_s) {
 				int found_s = 0;
 				for (int step = 1; step <= ts.row_count * ts.max_cols; step++) {
@@ -1741,7 +1741,7 @@ void ui_table_file(const char *filepath) {
 		} else if (ev.action == ACT_ENTER) {
 			char ebuf[2048], tbuf[64]; snprintf(ebuf, sizeof(ebuf), "%s", tbl_get_cell(&ts, ts.cur_row, ts.cur_col));
 			snprintf(tbuf, sizeof(tbuf), "Edit Cell [R%d:C%d]", ts.cur_row + 1, ts.cur_col + 1);
-			if (ui_input(tbuf, "Cell value:", ebuf, sizeof(ebuf))) { tbl_push_undo(&ts); tbl_set_cell(&ts, ts.cur_row, ts.cur_col, ebuf); }
+			if (ui_input_hist(tbuf, "Cell value:", ebuf, sizeof(ebuf), "tbl_cell")) { tbl_push_undo(&ts); tbl_set_cell(&ts, ts.cur_row, ts.cur_col, ebuf); }
 		} else if (ev.action == ACT_SHIFT_UP || ev.action == ACT_SHIFT_DOWN || ev.action == ACT_SHIFT_LEFT || ev.action == ACT_SHIFT_RIGHT ||
 		           ev.action == ACT_SHIFT_HOME || ev.action == ACT_SHIFT_END || ev.action == ACT_CTRL_SHIFT_HOME || ev.action == ACT_CTRL_SHIFT_END) {
 			if (!ts.sel_active) { ts.sel_active = 1; ts.sel_anchor_r = ts.cur_row; ts.sel_anchor_c = ts.cur_col; }

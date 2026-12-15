@@ -33,6 +33,7 @@ int ui_input(const char *title, const char *prompt, char *buf, int max_len);
 int ui_input_path(const char *title, const char *prompt, char *buf, int max_len);
 int ui_input_newfile(const char *title, const char *prompt, char *buf, int max_len);
 int ui_input_narrow(const char *title, const char *prompt, char *buf, int max_len);
+int ui_input_hist(const char *title, const char *prompt, char *buf, int max_len, const char *hist_tag);
 int ui_search_dialog(char *search_buf, int s_max, int *case_sens, int *use_regex);
 int ui_replace_dialog(char *search_buf, int s_max, char *replace_buf, int r_max, int *case_sens, int *use_regex);
 int ui_replace_prompt(const char *search_str, const char *replace_str, int avoid_y);
