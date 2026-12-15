@@ -1,6 +1,7 @@
 #define _XOPEN_SOURCE 700
 #include <stdlib.h>
 #include "widgets.h"
+#include "calc.h"
 #include "exec.h"
 #include <string.h>
 #include <wctype.h>
@@ -110,6 +111,42 @@ int ui_tf_handle_mouse(UiTextField *tf, int wy, int wx) {
 }
 
 int ui_tf_handle_event(UiTextField *tf, const InputEvent *ev) {
+	if (ev->action == ACT_CTRL_ALT_C) {
+		CalcContext *ctx = calc_global_ctx();
+		char init_expr[512] = "";
+		if (tf->anchor != -1 && tf->anchor != tf->pos) {
+			int a = tf->anchor < tf->pos ? tf->anchor : tf->pos;
+			int b = tf->anchor > tf->pos ? tf->anchor : tf->pos;
+			wchar_t sub[512]; int sl = b - a; if (sl > 511) sl = 511;
+			wmemcpy(sub, tf->buf + a, (size_t)sl); sub[sl] = L'\0';
+			size_t n = wcstombs(init_expr, sub, sizeof(init_expr) - 1);
+			if (n != (size_t)-1) { init_expr[n] = '\0'; snprintf(ctx->var_sel, sizeof(ctx->var_sel), "%s", init_expr); }
+		}
+		char out[512] = "";
+		WINDOW *snap = dupwin(curscr);
+		int ok_calc = ui_calc_dialog(init_expr, "Calc -> Input Field | Ctrl+J / Shift+Enter: Insert result", out, sizeof(out));
+		if (snap) { overwrite(snap, stdscr); delwin(snap); wnoutrefresh(stdscr); }
+		if (ok_calc && out[0]) {
+			if (tf->anchor != -1 && tf->anchor != tf->pos) {
+				int a = tf->anchor < tf->pos ? tf->anchor : tf->pos;
+				int b = tf->anchor > tf->pos ? tf->anchor : tf->pos;
+				wmemmove(tf->buf + a, tf->buf + b, (size_t)(tf->len - b + 1));
+				tf->len -= (b - a); tf->pos = a; tf->anchor = -1;
+			}
+			wchar_t wout[512]; size_t wn = mbstowcs(wout, out, 511);
+			if (wn != (size_t)-1) {
+				wout[wn] = L'\0';
+				int ins = (int)wn; if (tf->len + ins > tf->cap) ins = tf->cap - tf->len;
+				if (ins > 0) {
+					wmemmove(tf->buf + tf->pos + ins, tf->buf + tf->pos, (size_t)(tf->len - tf->pos + 1));
+					wmemcpy(tf->buf + tf->pos, wout, (size_t)ins);
+					tf->len += ins; tf->pos += ins; tf->anchor = -1;
+				}
+			}
+		}
+		clearok(stdscr, TRUE);
+		return 1;
+	}
 	if (ev->action == ACT_WORD_SEL_LEFT) {
 		if (tf->anchor == -1) tf->anchor = tf->pos;
 		tf->pos = tf_word_left(tf->buf, tf->pos);

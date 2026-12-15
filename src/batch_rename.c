@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "batch_rename.h"
 #include "ui.h"
+#include "calc.h"
 #include "widgets.h"
 #include "input.h"
 #include "editor.h"
@@ -23,6 +24,7 @@ typedef struct {
 	char old_name[MAX_FILENAME];
 	char new_name[MAX_FILENAME];
 	time_t mtime;
+	off_t size;
 	int is_dir;
 	int conflict;
 	int changed;
@@ -62,10 +64,33 @@ static void br_append_utf8_slice(char *dst, size_t dst_sz, const char *src, int 
 	if (bl != (size_t)-1) { mb[bl] = '\0'; strncat(dst, mb, dst_sz - strlen(dst) - 1); }
 }
 
-static void br_expand_mask(const char *mask, const char *base_name, const char *base_ext, time_t mtime, long long counter, int digits, char *out, size_t out_sz) {
+static void br_expand_mask(const char *mask, const char *base_name, const char *base_ext, time_t mtime, off_t fsize, int idx1, long long counter, int digits, char *out, size_t out_sz) {
 	out[0] = '\0';
 	struct tm tm_buf; struct tm *lt = localtime_r(&mtime, &tm_buf);
 	for (const char *p = mask; *p; ) {
+		if (p[0] == '[' && p[1] == '=') {
+			int depth = 1; const char *q = p + 2;
+			while (*q && depth > 0) { if (*q == '[') depth++; else if (*q == ']') depth--; q++; }
+			if (depth == 0) {
+				char expr[512]; size_t el = (size_t)((q - 1) - (p + 2));
+				if (el >= sizeof(expr)) el = sizeof(expr) - 1;
+				memcpy(expr, p + 2, el); expr[el] = '\0';
+				CalcContext ctx; calc_ctx_init(&ctx);
+				ctx.ans = (double)counter;
+				ctx.var_size = (double)fsize;
+				ctx.col_count = 3;
+				ctx.col_vals[0] = (double)counter;
+				ctx.col_vals[1] = (double)idx1;
+				ctx.col_vals[2] = (double)fsize;
+				snprintf(ctx.str_cols[1], sizeof(ctx.str_cols[0]), "%s", base_name);
+				snprintf(ctx.str_cols[2], sizeof(ctx.str_cols[0]), "%s", base_ext);
+				char res_s[256] = "", err_s[128] = ""; int istr = 0;
+				if (calc_eval_any(&ctx, expr, res_s, sizeof(res_s), &istr, err_s, sizeof(err_s))) {
+					strncat(out, res_s, out_sz - strlen(out) - 1);
+				}
+				p = q; continue;
+			}
+		}
 		if (*p == '[') {
 			const char *rb = strchr(p + 1, ']');
 			if (rb) {
@@ -147,8 +172,8 @@ static int br_recompute(const char *dir_path, RenItem *items, int count, const c
 		char bn[MAX_FILENAME], be[MAX_FILENAME], nn[MAX_FILENAME], ne[MAX_FILENAME], comb[MAX_FILENAME];
 		br_split_name_ext(items[i].old_name, items[i].is_dir, bn, sizeof(bn), be, sizeof(be));
 		long long cur_c = start_c + (long long)i * step_c;
-		br_expand_mask(nmask, bn, be, items[i].mtime, cur_c, digits, nn, sizeof(nn));
-		br_expand_mask(emask, bn, be, items[i].mtime, cur_c, digits, ne, sizeof(ne));
+		br_expand_mask(nmask, bn, be, items[i].mtime, items[i].size, i + 1, cur_c, digits, nn, sizeof(nn));
+		br_expand_mask(emask, bn, be, items[i].mtime, items[i].size, i + 1, cur_c, digits, ne, sizeof(ne));
 		if (ne[0]) snprintf(comb, sizeof(comb), "%s.%s", nn, ne);
 		else snprintf(comb, sizeof(comb), "%s", nn);
 		if (srch && srch[0]) {
@@ -253,6 +278,7 @@ int ui_batch_rename_panel(Panel *panel) {
 		if (!use_selected && i != panel->selected) continue;
 		snprintf(items[count].old_name, MAX_FILENAME, "%s", panel->files[i].name);
 		items[count].mtime = panel->files[i].mtime;
+		items[count].size = panel->files[i].size;
 		items[count].is_dir = panel->files[i].is_dir;
 		count++;
 		if (!use_selected) break;
@@ -299,7 +325,7 @@ int ui_batch_rename_panel(Panel *panel) {
 
 		werase(win); box(win, 0, 0);
 		mvwprintw(win, 0, 2, " Batch Rename (%d item%s) ", count, count == 1 ? "" : "s");
-		mvwprintw(win, 1, 2, "Mask ([N] [N1-5] [C] [Y]-[M]-[D] [H]-[m]-[S]):");
+		mvwprintw(win, 1, 2, "Mask ([N] [C] [Y]-[M]-[D] [=expr]):");
 		mvwprintw(win, 1, 4 + half, "Ext mask ([E]):");
 		ui_tf_draw(&tf[0], win, foc == 0);
 		ui_tf_draw(&tf[1], win, foc == 1);

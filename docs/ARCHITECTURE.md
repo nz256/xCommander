@@ -8,7 +8,7 @@
 | :--- | :---: | :--- |
 | `src/archive.c` | 457 |  |
 | `src/attrs.c` | 367 |  |
-| `src/batch_rename.c` | 418 |  |
+| `src/batch_rename.c` | 444 |  |
 | `src/calc.c` | 635 |  |
 | `src/calc_str.c` | 232 |  |
 | `src/cmdline.c` | 250 |  |
@@ -28,7 +28,7 @@
 | `src/table_view.c` | 1781 |  |
 | `src/ui.c` | 5645 | Panels rendering (`draw_panel`), themes & colors, dialogs (`:dialog`), help screens, plugins menu (`F11`) |
 | `src/viewer.c` | 916 | Built-in file viewer (`F3`), text/hex modes, Kitty graphics image preview, `F6` switch to editor |
-| `src/widgets.c` | 284 | Reusable TUI widgets (`UiTextField`, `UiButtonRow`, `UiList`, theme struct) |
+| `src/widgets.c` | 321 | Reusable TUI widgets (`UiTextField`, `UiButtonRow`, `UiList`, theme struct) |
 
 ## 2. Core Data Structures
 
@@ -47,7 +47,7 @@
 | `CmdHistoryEntry` | `include/xc.h:53-57` |
 | `DirHistoryEntry` | `include/xc.h:61-64` |
 | `FileHistoryEntry` | `include/xc.h:68-74` |
-| `RenItem` | `src/batch_rename.c:22-29` |
+| `RenItem` | `src/batch_rename.c:23-31` |
 | `EditorLine` | `src/editor.c:23-27` |
 | `EditorSnap` | `src/editor.c:29-35` |
 | `SyntaxLang` | `src/editor.c:48-55` |
@@ -102,7 +102,7 @@
 - **Public:** `ui_file_attributes` (:112), `panel_calc_dir_sizes` (:329)
 
 ### `src/batch_rename.c`
-- **Public:** `ui_batch_rename_panel` (:239)
+- **Public:** `ui_batch_rename_panel` (:264)
 
 ### `src/calc.c`
 - **Public:** `calc_ctx_init` (:19), `calc_eval` (:349), `calc_format_number` (:365), `calc_format_all` (:371), `calc_eval_any` (:432), `ui_calc_dialog` (:451)
@@ -175,4 +175,4 @@
 - **Key internal:** `viewer_build_hex_table` (:49), `viewer_index_lines` (:77), `viewer_draw_bars` (:101), `viewer_draw_hex` (:167), `viewer_draw_text` (:208), `viewer_search` (:275), `viewer_has_panel_file` (:300), `viewer_step_panel_file` (:857)
 
 ### `src/widgets.c`
-- **Public:** `xc_convert_layout_wstr` (:10), `ui_theme_init_default` (:23), `ui_tf_init` (:60), `ui_tf_set_bounds` (:71), `ui_tf_draw` (:77), `ui_tf_place_cursor` (:97), `ui_tf_handle_mouse` (:103), `ui_tf_handle_event` (:112), `ui_btns_draw` (:230), `ui_btns_hit_test` (:262), `ui_cb_draw` (:273), `ui_cb_hit_test` (:280)
+- **Public:** `xc_convert_layout_wstr` (:11), `ui_theme_init_default` (:24), `ui_tf_init` (:61), `ui_tf_set_bounds` (:72), `ui_tf_draw` (:78), `ui_tf_place_cursor` (:98), `ui_tf_handle_mouse` (:104), `ui_tf_handle_event` (:113), `ui_btns_draw` (:267), `ui_btns_hit_test` (:299), `ui_cb_draw` (:310), `ui_cb_hit_test` (:317)
