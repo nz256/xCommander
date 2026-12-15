@@ -31,9 +31,12 @@ $(OBJ_DIR):
 
 install: $(TARGET)
 	install -Dm755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/$(TARGET)
+	install -Dm644 help/en.hlp $(DESTDIR)$(PREFIX)/share/$(TARGET)/help/en.hlp
+	install -Dm644 help/ru.hlp $(DESTDIR)$(PREFIX)/share/$(TARGET)/help/ru.hlp
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/$(TARGET)
+	rm -rf $(DESTDIR)$(PREFIX)/share/$(TARGET)/help
 
 clean:
 	rm -rf $(OBJ_DIR) $(TARGET)

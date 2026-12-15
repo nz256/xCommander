@@ -5,6 +5,7 @@
 #include <wctype.h>
 #include "input.h"
 #include "menu_bar.h"
+#include "help.h"
 #include "panel.h"
 #include "ui.h"
 
@@ -42,12 +43,13 @@ MenuBarAction ui_top_menu(void) {
 	const int cat_x[5]     = { 2, 10, 19, 31, 42 };
 	const char *col_lbl = g_auto_colorize ? "[x] Auto colorization" : "[ ] Auto colorization";
 	const char *hid_lbl = g_show_hidden   ? "[x] Show hidden files" : "[ ] Show hidden files";
+	const char *hlp_lbl = !strcmp(help_get_lang(), "ru") ? "Help Language: Russian" : "Help Language: English";
 
 	MItem items[5][8] = {
 		{ {"Sort by Name", 'N', L'т', "Ctrl+F3", MB_L_NAME}, {"Sort by Ext", 'E', L'у', "Ctrl+F4", MB_L_EXT}, {"Sort by Time", 'T', L'е', "Ctrl+F5", MB_L_TIME}, {"Sort by Size", 'S', L'ы', "Ctrl+F6", MB_L_SIZE}, {"Drive / Bookmarks", 'D', L'в', "Alt+F1", MB_L_DRIVE}, {NULL,0,0,NULL,0} },
 		{ {"Attributes / Time", 'A', L'ф', "Ctrl+A", MB_F_ATTRS}, {"Folder Size", 'F', L'а', "F3", MB_F_DIRSIZE}, {"Find Files...", 'I', L'ш', "Alt+F7", MB_F_FIND}, {"Pack Archive...", 'P', L'з', "Shift+F1", MB_F_PACK}, {"Table Editor (CSV)", 'T', L'е', "Alt+Shift+F4", MB_F_TABLE}, {"Batch Rename...", 'B', L'и', "Shift+F6", MB_F_BATCH_REN}, {"Wipe (Secure Delete)", 'W', L'ц', "Ctrl+Alt+Shift+F8", MB_F_WIPE}, {NULL,0,0,NULL,0} },
 		{ {"Compare Dirs", 'C', L'с', "", MB_C_COMPARE}, {"Temporary Panel", 'T', L'е', "Alt+F1/0", MB_C_TMPPANEL}, {"Swap Panels", 'S', L'ы', "Ctrl+U", MB_C_SWAP}, {"User Menu", 'U', L'г', "F2", MB_C_USERMENU}, {"File associations", 'A', L'ф', "", MB_C_ASSOC}, {"Calculator", 'L', L'д', "Ctrl+Alt+C", MB_C_CALC}, {NULL,0,0,NULL,0} },
-		{ {col_lbl, 'C', L'с', "Alt+F12", MB_O_COLORIZE}, {hid_lbl, 'H', L'р', "", MB_O_HIDDEN}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0} },
+		{ {col_lbl, 'C', L'с', "Alt+F12", MB_O_COLORIZE}, {hid_lbl, 'H', L'р', "", MB_O_HIDDEN}, {hlp_lbl, 'L', L'д', "F1->F2", MB_O_HELPLANG}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0}, {NULL,0,0,NULL,0} },
 		{ {"Sort by Name", 'N', L'т', "Ctrl+F3", MB_R_NAME}, {"Sort by Ext", 'E', L'у', "Ctrl+F4", MB_R_EXT}, {"Sort by Time", 'T', L'е', "Ctrl+F5", MB_R_TIME}, {"Sort by Size", 'S', L'ы', "Ctrl+F6", MB_R_SIZE}, {"Drive / Bookmarks", 'D', L'в', "Alt+F2", MB_R_DRIVE}, {NULL,0,0,NULL,0} }
 	};
 

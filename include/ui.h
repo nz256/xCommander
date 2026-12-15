@@ -39,10 +39,7 @@ int ui_search_dialog(char *search_buf, int s_max, int *case_sens, int *use_regex
 int ui_replace_dialog(char *search_buf, int s_max, char *replace_buf, int r_max, int *case_sens, int *use_regex);
 int ui_replace_prompt(const char *search_str, const char *replace_str, int avoid_y);
 int ui_overwrite_prompt(const char *filename, off_t src_size, time_t src_mtime, off_t dst_size, time_t dst_mtime);
-void ui_help(void);
-void ui_editor_help(void);
-void ui_table_help(void);
-void ui_calc_help(void);
+#include "help.h"
 void ui_show_help_lines(const char *title, const char **lines, int total);
 void ui_user_menu(void);
 void ui_plugins_menu(const char *context, const char *filepath, int line, int col, const char *sel_text);

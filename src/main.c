@@ -2198,6 +2198,7 @@ int main(int argc, char **argv) {
 			else if (ma == MB_C_CALC)      { panels_open_calculator(); draw_screen(); sync_refresh(); continue; }
 			else if (ma == MB_O_COLORIZE)  ev.action = ACT_ALT_F12;
 			else if (ma == MB_O_HIDDEN)    { g_show_hidden = !g_show_hidden; reload_panels_keep_cursor(); draw_screen(); sync_refresh(); continue; }
+			else if (ma == MB_O_HELPLANG)  { help_toggle_lang(); draw_screen(); sync_refresh(); continue; }
 		}
 		if (ev.action == ACT_CTRL_I) { g_info_panel = !g_info_panel; draw_screen(); sync_refresh(); continue; }
 		if (ev.action == ACT_CTRL_ALT_C) { panels_open_calculator(); draw_screen(); sync_refresh(); continue; }

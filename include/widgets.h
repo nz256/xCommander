@@ -17,6 +17,7 @@ typedef struct {
 } UiTheme;
 
 extern UiTheme g_ui_theme;
+void draw_win_box(WINDOW *win);
 void ui_theme_init_default(void);
 
 typedef struct {

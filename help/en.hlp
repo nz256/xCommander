@@ -1,0 +1,856 @@
+# xCommander Help (EN)
+
+@topic panels | File Panels, Navigation & File Operations
+@source README.md
+
+A fast, lightweight dual-pane terminal file manager for Linux inspired by FAR Manager and Midnight Commander, written in pure C with `ncurses`. Primarily developed, tested, and used daily on **Arch Linux** with the **Kitty** terminal emulator.
+
+# Features
+
+- **Dynamic Panels & Built-in `sudo` Privilege Elevation**: Unlimited directory size via dynamic `malloc`/`realloc` panels, plus an automatic red password prompt (`Operation requires privileges elevation`) with session caching on `EACCES`/`EPERM` when saving in the editor (`F4` -> `F2`), copying/moving (`F5`/`F6`), creating folders (`F7`), deleting (`F8`/`Shift+F8`), making links (`Alt+F6`), or changing attributes (`Ctrl+A`).
+- **FAR-Style Info Panel (`Ctrl+I`)**: Displays target path, type/symlink/Git branch, unlimited recursive folder size & item count (with live `Scanning the folder` progress popup and `Esc` interrupt), permissions, owner, timestamps, and filesystem mount/free space stats.
+- **Dual-Pane Navigation & Real-Time Updates**: Instant directory browsing with `inotify` auto-refresh, custom sorting (`Ctrl+F3`..`Ctrl+F6` with left-aligned header indicator), drive/bookmark menus (`Alt+F1` / `Alt+F2`) with USB safe-unmount & instant Android MTP auto-detection/mounting via `gio mount`, and toggleable 32-color auto file colorization by extension (`Alt+F12`).
+- **File Search by Mask, Content & Formula (`Alt+F7`)**: Fast recursive search supporting multi-masks (`*.c;*.h`), case-sensitive/insensitive text search with line numbers, expression-based metadata & string filtering (`size > 1M && age < 7d`, `days`, `hours`, `mins`, `dir`, `link`, `depth`, `mode`, `uid`, `gid`, `name`, `ext`, `path` with instant syntax check & `Ctrl+Alt+C`), shared search query sync into `F3`/`F4` (`F7`/`Shift+F7`), and instant actions (`Enter` Go to, `F3` View, `F4` Edit at matched line, `Ctrl+J` Insert path).
+- **FAR-Style Temporary Panel (`TmpPanel`)**: Virtual collector panel (`Alt+F1` / `Alt+F2` -> `0`, or `[ Panel ]` from `Alt+F7` search results) holding references to scattered files/folders across directories; add via `F5`, remove via `F8`, save list via `Shift+F2` (`.lst`), load by pressing `Enter` on `.lst`, or locate in opposite panel via `Alt+F3` / `Ctrl+PgUp`.
+- **Virtual Archive VFS**: Enter archives seamlessly (`Enter` or `Ctrl+PgDn` on `.zip`, `.jar`, `.apk`, `.whl`, `.epub`, `.docx`, `.tar`, `.tgz`, `.tar.gz`, `.tar.xz`, `.tar.bz2`, `.tar.zst`, `.7z`, `.rar`), view (`F3`), edit with auto-update (`F4`), extract (`F5`), delete inside archives (`F8`), and pack files (`Shift+F1` / `Alt+F5`).
+- **Built-in Viewer (with Kitty Graphics) & IDE-like TUI Editor**: Text/Hex file viewer (`F3`, plus native **Kitty** rendering for `PNG`, `JPG`/`WebP` with fast DCT downscaling to window pixel bounds and exact aspect-ratio centering, plus raw `RGB`/`RGBA`/`.ppm`/`.pam` rasters with `+`/`-`/`0`, mouse wheel & double-click zoom, keyboard/mouse-drag panning, `F4` Hex toggle, next/prev file navigation via `Ctrl+PgDn`/`Ctrl+PgUp` or `]`/`[` (EN/RU), and direct file deletion via `F8`/`Delete` (Trash) or `Shift+F8` (Permanent)) and full-featured TUI editor (`F4` / `Shift+F4`) with syntax highlighting, automatic code page detection & `F9` in `F3` / `F8` in `F4` (`CodePg`) encoding switcher/converter (configurable via `~/.config/xcommander/encodings` + `Custom...`), `Save As` (`Shift+F2`), cursor position memory per file, line/block duplication (`Ctrl+Shift+D`), moving lines up/down (`Ctrl+Shift+Up/Down`), line/block commenting (`Ctrl+/`), smart auto-indent (`Enter`), configurable Tabs vs Spaces & tab width (`Shift+F5` `TabMod` + batch conversion), block indent (`Tab` / `Shift+Tab`), full-line copy/cut without selection (`Ctrl+C` / `Ctrl+X`), and FAR-style persistent keyboard macros (`Ctrl+.` to record/stop & assign any hotkey, `Ctrl+M` to view/run/delete; full guide: [[editor|docs/EDITOR.md]]).
+- **Built-in CSV / TSV Table Editor (`Alt+Shift+F4`)**: Full-screen tabular viewer & editor with solid box-drawing grid lines, automatic delimiter (`,`, `;`, `\t`, `|`) & code page detection (`F5` Delim, `F9` CodePg), pinned header row (`F3`), 3-state numeric/text column sorting (`F6` / header click: `▲` -> `▼` -> reset), column statistics (`F12`/`Ctrl+I`: Sum, Avg, Min, Max, Unique), substring & `=formula` row filtering (`Ctrl+F` with persistent input history `Up`/`Down`/`▼` + `Shift+F2`/`Alt+F2` multi-format export to `.csv`/`.xlsx`/`.ods`/`.json`/`.md`/`.html`/`.db` including selected blocks), new table wizard (on folders or empty files), smart import for `.xlsx`/`.xls`/`.ods` (with sheet picker), `.sqlite`/`.db` (with table picker), `.json`/`.jsonl` & space-aligned text into `/tmp/xc_import_*.csv`, cell search & RegExp replace (`F7`/`Shift+F7`, `Ctrl+F7`), goto cell (`Alt+F8`/`Ctrl+G`), cell editing (`Enter` / double-click with input history), fill series / auto-numbering (`Ctrl+D` / `Alt+=` with instant first-error stop), persistent keyboard macros (`Ctrl+.` record/bind, `Ctrl+M` manager & `All Rows` batch replay), block/mouse selection & TSV clipboard (`Shift+Arrows`, `Ctrl+A`, `Ctrl+C`/`Ctrl+X`/`Ctrl+V`, `Delete`, `Alt+C`), 128-step Undo/Redo (`Ctrl+Z`/`Ctrl+R`), row & column manipulation (`F11`/`Insert`, `Ctrl+Shift+D`, `Ctrl+Shift+Up/Down`, `F8`, `Shift+F11`, `Shift+F8`, `Ctrl+Shift+Left/Right`, `Alt+Left/Right`), and `sudo`-aware saving (`F2`; full guide: [[table|docs/TABLE.md]]).
+- **Built-in ALG / RPN Calculator (`Ctrl+Alt+C` / `Ctrl+Alt+=`)**: Fast native C math engine available across panels (`size` variable + `= expr` instant command-line evaluation), `F3` viewer (`off` byte-offset jump in Hex mode), `F4` editor (including `5*65+5=` inline evaluation and full `Ctrl+.` / `Run All` macro recording), and `Alt+Shift+F4` Table Editor (`c0..c4096` numeric & `s0..s4096` string column variables + `Alt+=` batch column fill/evaluate), featuring UTF-8 string functions (`upper`, `lower`, `pad`, `replace`, `split`, `len`), live `DEC`/`HEX`/`BIN`/`SIZE` readouts an 8-level RPN stack (`8..5`, `T, Z, Y, X` with simultaneous `DEC`+`HEX` readout, `Tab` toggle), `$(=expr)` expansion in `F2` user scripts, `Ctrl+Alt+C` -> `Ctrl+J` inside any input field, and standalone CLI launch (`xc --calc`, `xc --rpn --popup`, `xc -E "expr"`; full guide: [[calc|docs/CALC.md]]).
+- **4 Persistent History Journals & Dynamic 12-Key F-Bar**:
+  - `Alt+F8` / `Ctrl+H`: Command History (512 items with timestamp & directory; live filter, Run / Insert / Jump / Delete)
+  - `Alt+F9`: File History (512 viewed/edited files with saved cursor position; Edit / View / Jump / Delete)
+  - `Alt+F10` / `Ctrl+D`: Folder History (512 visited steps; live filter, Go / Other panel / Insert / Delete; plus `Alt+Backspace` / `Alt+Shift+Backspace` Back/Forward)
+  - `Alt+F11` / `Ctrl+L`: Multiline Script History (Run / Edit in built-in editor / Delete)
+  - Hold `Alt` / `Ctrl` / `Shift` to dynamically switch the 12-button bottom F-bar.
+- **Inline History Autosuggest & Command-to-Editor Output**: Typing in the command line opens a live prefix-matching history popup from the 1st character (`Up`/`Down` navigate, `Right`/click fill, `Esc` dismiss); press `Shift+Enter` to run a command and open its output directly in the built-in `F4` editor.
+- **Progress Dialogs with Speed, ETA & Cancel Confirmation**: Live two-bar progress window (`F5` Copy, `F6` Move, `F8` Trash, `Shift+F8` Permanent Delete, `Ctrl+Alt+Shift+F8` Wipe) showing `MB/s`, `ETA`, and interactive `Esc` abort confirmation.
+- **Smart Clipboard & Native Terminal Scrollback**: URI-list file, clipboard image/screenshot (`image/png`), and text copy/paste (`Ctrl+C` / `Ctrl+X` / `Ctrl+V`), multiline script paste dialog, quick prefix search (`Alt+<char>` with auto EN/RU layout), live-filtered Help (`F1`), and full shell toggle (`Ctrl+O`) with automatic mouse release for native wheel scrolling and text selection.
+
+# Build & Run
+
+```bash
+make
+./xc
+```
+
+## CLI Options
+
+- `xc` — launch dual-pane file manager in current directory
+- `xc -e [LINE[:COL]] [FILE]` / `--edit` — open file (or `-` for `stdin`) directly in built-in TUI editor (full guide: [[editor|docs/EDITOR.md]])
+- `xc -v [LINE] [FILE]` / `--view` — open file (or `-` for `stdin`) directly in built-in viewer
+- `xc -D` / `--dialog [--bg COLOR] [--warn|-w] <subcommand> ...` — show TUI dialogs (transparent `/dev/tty` overlay by default, or colored background via `--bg` name / `0..255` / `#RRGGBB`):
+  - `msg [TITLE] TEXT|FILE|-` — scrollable message box
+  - `confirm [TITLE] TEXT|FILE|-` — `[ Yes ]` / `[ No ]` confirmation (exits `0` on Yes, `1` on No/Esc)
+  - `input [TITLE] PROMPT [DEFAULT]` — UTF-8 input field with selection & clipboard (prints result to `stdout`, exits `0`/`1`)
+  - `menu TITLE ITEM1 ITEM2...` or `menu TITLE -` — interactive selection menu from args or `stdin` (prints choice to `stdout`)
+  - `buttons TITLE TEXT BTN1 BTN2...` — compact horizontal action button row (arrows, `1..9` hotkeys, and mouse click)
+  - `image TITLE PATH [rgb|rgba WxH] [BTNS...]` — render images and `RGB`/`RGBA` rasters in Kitty with zoom, pan, and action buttons
+  - `form FILE|-` — run dialog from key-value spec (`type=msg|confirm|input|menu`, `title=`, `bg=`, `text=`, `default=`, `items=a|b|c`)
+  - Built-in `:dialog` / `:D` inside `xc` (command line, `Ctrl+O`, `F2` User Menu, `Ctrl+G`), including `$(:dialog ...)` inline substitution, `&&` chains, and unified IPC client **`xc -S`** (`--send`) over Unix socket **`XC_SOCK`** (`/tmp/xc_<pid>.sock`, auto-launching an `xc` window if none is running, plus non-blocking `status [sec] [info|ok|warn|err]` toast badges) without spawning a child process
+  - Full guide and examples: [[dialogs|docs/DIALOGS.md]]
+- [UNIX Socket IPC API (`XC_SOCK`)](docs/SOCKET_API.md)
+- [Plugins System (`F11`)](docs/PLUGINS.md)
+- `xc -V` / `--version` — print version and build number
+- `xc -h` / `--help` — show command-line help
+
+# Key Bindings
+* **`Ctrl+Alt+R`** — manually convert EN/RU keyboard layout of selected text or the last word before the cursor (in command line, input dialogs, and F4 editor).
+* **Instant `cd`** — `cd <path/file[:line]>` switches directly without spawning a shell, focuses the target file, supports `cd -`, and falls back to the longest existing directory prefix.
+
+| Key | Action |
+| :--- | :--- |
+| `Tab` | Switch active panel (Left / Right) |
+| `Enter` | Open directory, enter archive, or run executable |
+| `Ctrl+PgUp` / `Ctrl+PgDn` | Go to parent (`..`) / enter directory or any archive |
+| `Ctrl+U` | Swap left and right panels with cursor |
+| `Ctrl+R` | Force reload both panels |
+| `Ctrl+F3`..`Ctrl+F6` | Sort active panel by Name, Extension, Time, Size (repeat to reverse) |
+| `Alt+F1` / `Alt+F2` | Drive, bookmarks, Android MTP & `TmpPanel` (`0`) menu (`Ins`/`+` add, `F8`/`Del` remove/unmount) |
+| `Alt+F3` | Open folder or locate file in opposite panel |
+| `Shift+F2` | Save `TmpPanel` file list (`.lst`); press `Enter` on any `.lst` to load |
+| `Insert` / `Shift+Arrows` | Select / deselect files, ranges, or whole words in editor |
+| `Ctrl+Shift+Home` / `End` | Select from cursor to start / end of entire file in editor |
+| `+` / `-` / `*` | Select by mask / Deselect by mask / Invert selection |
+| `Ctrl+Alt+E` / `Ctrl+Alt+N` | Toggle selection of all files matching current file extension / stem name |
+| `Alt+<char>` | Quick search by filename prefix (auto EN/RU layout) |
+| `F1` | Open Help guide with live search filter |
+| `F2` / `F9` | Open User Menu (`~/.config/xcommander/menu`) / Top Configuration Menu |
+| `F9` -> `Commands` | **File Associations** (`~/.config/xcommander/assoc`): bind commands to masks (`mask \| desc \| enter \| f3 \| f4`) for `Enter` & optional `F3`/`F4` (FAR macros `!.!` & `:dialog`) |
+| `F3` | View file (Text / Hex) or calculate folder(s) / current dir (`..`) size (`Esc` cancels) |
+| `F4` / `Shift+F4` | Edit file (remembers cursor pos) / Create new file (`Shift+F2`: Save As in editor) |
+| `Alt+Shift+F4` | Open file in built-in CSV / TSV Table Editor ([[table|docs/TABLE.md]]) |
+| `Ctrl+Shift+D` / `Ctrl+/` | Duplicate line/block / Toggle line or block comment in editor |
+| `Ctrl+Shift+Up` / `Down` | Move current line or selected block up / down in editor |
+| `Tab` / `Shift+Tab` | Indent / unindent selected block (or current line) in editor |
+| `Ctrl+.` / `Ctrl+M` | Record/stop keyboard macro / Macro Manager (`Run`, `Run All` to EOF/selection, `Delete`) |
+| `Ctrl+O` (in editor) | Toggle terminal output screen to view previous command output (like FAR) |
+| `Alt+F8` (in editor) | Go to line (or `line:col`) dialog |
+| `F5` / `F6` | Copy (or extract from archive) / Move or rename (supports wildcard masks `test.*`, `*.bak` & relative paths) |
+| `Alt+F6` | Make Symbolic (`ln -s`) or Hard (`ln`) link (supports `sudo` elevation) |
+| `Shift+F5` / `Shift+F6` | Copy / Rename single file in-place (on 2+ selected items or `F9` -> `Files` -> `Batch Rename...`: interactive **Batch Rename** with `[N]`, `[N1-5]`, `[E]`, `[C]`, `[Y]`, `[M]`, `[D]`, `[H]`, `[m]`, `[S]`, `[YMD]`, `[HMS]`, and computable `[=expr]` masks, RegExp search/replace, UTF-8 case conversion, conflict check, and live `Old -> New` preview) |
+| `Shift+F1` / `Alt+F5` | Pack selected items to archive (`.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst`, `.7z`) |
+| `F7` / `F8` / `Shift+F8` | Create directory / Move to system Trash (or delete in archive) / Permanent delete |
+| `Ctrl+Alt+Shift+F8` | Wipe (secure delete: 1-pass `/dev/urandom` rounded up to 4 KB blocks + longer random rename) |
+| `Ctrl+A` | File attributes, permissions, owner & timestamps dialog (`chmod`, `chown`, `mtime`/`atime`, recursive) |
+| `Ctrl+G` | Apply shell command to each selected file/dir (`!.!`, `!~`, `!.`, `!:`, `!/` FAR macros, persistent last command) |
+| `Ctrl+I` | Toggle FAR-style Info Panel (recursive folder stats with `Esc` cancel, permissions, disk info) |
+| `Alt+F7` | Find files by mask & content (`Go to`, `View`, `Edit`, `Insert`, `Panel` -> `TmpPanel`) |
+| `Alt+F8` / `Ctrl+H` | Open Command History (filter, Run / Insert / Jump / Delete) |
+| `Alt+F9` | Open File History with saved cursor position (Edit / View / Jump / Delete) |
+| `Alt+F10` / `Ctrl+D` | Open Folder History (filter, Go / Other / Insert / Delete) |
+| `Alt+F11` / `Ctrl+L` | Open Multiline Script History (Run / Edit / Delete) |
+| `Alt+F12` | Toggle 32-color auto file colorization by extension (persistent) |
+| `Alt+Backspace` / `Alt+Shift+Backspace` | Step Back / Forward through visited folder history |
+| `Alt+[` / `Alt+]` | Insert Left / Right panel path into command line |
+| `Ctrl+Enter` / `Alt+Enter` / `Ctrl+J` | Insert filename under cursor into command line (auto-prepends `./` for executables on empty line) |
+| `Shift+Enter` | Run entered command and open output directly in `F4` editor (when cmd is non-empty) |
+| `Up` / `Down` / `Right` (in cmd) | Navigate & accept inline command history popup (`Esc` dismisses popup) |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Smart copy / cut / paste (files, selection, or whole line in editor) |
+| `Alt+Shift+N` | Copy filename(s) under cursor or selection as plain text to clipboard |
+| `Ctrl+Alt+C` / `Ctrl+Alt+=` | Open built-in ALG/RPN Calculator ([[calc|docs/CALC.md]]) / Instant inline expression evaluation |
+| `Ctrl+O` | Toggle full terminal mode / panels (with native mouse wheel scroll & selection) |
+| `F10` / `Ctrl+Q` | Save state & histories and quit |
+
+@topic editor | Built-in TUI Editor (F4 / xc -e)
+@source docs/EDITOR.md
+
+# 1. Launch Modes
+
+The built-in full-screen text editor works both inside the file manager and as a standalone command-line editor:
+
+* **From `xCommander` panels**:
+  * `F4` — open the file under cursor (if inside an archive such as `.zip`, `.tar.*`, or `.7z`, the file is extracted automatically and updated back into the archive upon save).
+  * `Shift+F4` — prompt for a filename, create a new file, and open it in the editor.
+  * `Alt+F9` — File History (512 entries preserving exact line and column cursor positions).
+  * `Shift+Enter` on the command line — execute a command and open its output directly in the editor.
+* **From the terminal and scripts (`xc -e` / `xc --edit`)**:
+  ```bash
+  xc -e file.c                 # open file
+  xc -e 42 file.c              # open file and jump to line 42
+  xc -e 42:15 file.c           # open file at line 42, column 15
+  git diff | xc -e -           # open stdin output in a temporary editor buffer
+  ```
+
+# 2. Syntax Highlighting and Display Modes
+
+The editor automatically detects the language by file extension and highlights keywords, strings, numbers, comments (`//`, `/* ... */`, `#`), and preprocessor directives:
+
+| Language Profile | Supported Extensions | Highlights |
+| :--- | :--- | :--- |
+| **C / C++** | `.c`, `.h`, `.cpp`, `.hpp`, `.cc` | C/C++ keywords, `#include`/`#define`, `//` and multi-line `/* ... */` comments |
+| **Python** | `.py`, `.pyw` | Python 3 keywords, strings, numbers, `#` comments |
+| **Shell** | `.sh`, `.bash`, `.zsh` | `if`/`then`/`fi`, `for`, `case`, built-ins, `#` comments |
+| **Config** | `.conf`, `.ini`, `.cfg`, `.toml`, `.yaml`, `.yml`, `.env` | Status keywords (`TRUE`/`FALSE`, `YES`/`NO`, `TODO`, `FIXME`, `ERROR`), `#` comments |
+
+* **`F4`** (inside editor) — toggle syntax highlighting on/off.
+* **`F5`** — toggle visible whitespace characters (spaces `·`, tabs `→`, line endings).
+* **`Shift+F5`** (`TabMod`) — configure indentation mode (**Tabs** vs **Spaces**), tab width (`2`, `4`, `8`), or batch-convert existing indentation across the entire file (`Tabs -> Spaces` / `Spaces -> Tabs`); auto-detected on file open and persisted in `~/.config/xcommander/editor.conf`.
+* **`F8`** (`CodePg`) — switch or convert file code page (`Reopen` raw bytes in another encoding or `Convert` text for saving with `F2`; customizable list in `~/.config/xcommander/encodings` + `Custom...`).
+* **`Insert`** — toggle Insert (`INS`) / Overwrite (`OVR`) mode.
+* **`F9`** — toggle auto-indent on `Enter` (`Ind:On` / `Ind:Of`).
+
+# 3. Navigation, Matching Brackets & Text Selection
+
+## Cursor Movement & Mouse
+* **Arrows / `Home` / `End`** — move by character/line, or jump to start/end of current line.
+* **`Ctrl+Left` / `Ctrl+Right`** — jump cursor by words.
+* **`Ctrl+Home` / `Ctrl+End`** — jump to start/end of the entire file.
+* **`PageUp` / `PageDown`** — scroll one page up/down.
+* **`Alt+F8`** — jump to `LINE[:COL]`.
+* **`Ctrl+]`** — jump to matching bracket or quote (`()`, `[]`, `{}`, `""`, `''`).
+* **Mouse** — click to position cursor, wheel to scroll, click any `F1..F12` button on the bottom bar.
+
+## Block Selection & System Clipboard
+* **`Shift+Arrows` / `Shift+Home` / `Shift+End`** — select characters, lines, or to start/end of line.
+* **`Ctrl+Shift+Arrows`** (or `Alt+Shift+Arrows`) — select whole words.
+* **`Ctrl+Alt+R`** — convert EN/RU keyboard layout of the selected text or the last word before the cursor.
+* **`Ctrl+Shift+Home` / `Ctrl+Shift+End`** — select from cursor to start/end of the entire file.
+* **`F3`** — toggle `MARK` selection mode (moving the cursor extends selection without holding `Shift`).
+* **`Alt+Shift+]`** — select inside matching brackets/quotes (press again to expand and include the brackets/quotes themselves; picks the innermost enclosing pair).
+* **`Ctrl+A`** — select the entire file.
+* **`Ctrl+C` / `Ctrl+X` / `Ctrl+V` (`Shift+Ins`)** — copy, cut (block or current line), and paste (supports multi-line paste via X11/Wayland clipboard).
+
+# 4. Line & Block Editing and Undo / Redo
+
+* **`Tab` / `Shift+Tab`** — insert tab or indent / unindent selected block.
+* **`Ctrl+Shift+D`** — duplicate current line or selected block.
+* **`Ctrl+/`** — toggle line or block comment (automatically uses `//` or `#` depending on language).
+* **`Ctrl+Shift+Up` / `Ctrl+Shift+Down`** — move current line or selected block up / down.
+* **`Ctrl+Y`** — delete the entire current line.
+* **`Alt+Backspace`** — delete word to the left of the cursor.
+* **`Ctrl+Z` / `Ctrl+R`** — Undo / Redo changes (up to **64 steps**).
+
+# 5. Search & Interactive Replace (including RegExp)
+
+* **`F7`** — search text with options:
+  * **`[ ] Case sensitive`** — case-sensitive matching (case-insensitive by default, including Unicode/Cyrillic);
+  * **`[ ] RegExp`** — enable the built-in multi-line UTF-8 regular expression engine.
+* **`Shift+F7`** — find next match.
+* **`Ctrl+F7`** — interactive Find & Replace with live substitution preview and per-match confirmation:
+  * **`Replace`** — replace current match and jump to next;
+  * **`All`** — replace all remaining matches in the file (undone in a single `Ctrl+Z`);
+  * **`Skip`** — skip current match;
+  * **`Cancel` (`Esc`)** — stop replacing.
+
+## 5.1. Regular Expression Syntax in "Search" (`RegExp`)
+
+| Construct | Meaning | Example |
+| :--- | :--- | :--- |
+| `.` | Any character except newline `\n` | `a.c` (`abc`, `a1c`) |
+| `\d` / `\D` | Digit `0..9` / non-digit | `\d+` (integer number) |
+| `\w` / `\W` | Letter (incl. Unicode), digit, or `_` / non-word | `\w+` (identifier or word) |
+| `\s` / `\S` | Space or tab `\t` / non-whitespace | `\s+` (spaces/tabs run) |
+| `^` / `$` | Start of line / end of line | `^#.*$` (comment line) |
+| `\n`, `\t` | Newline (multi-line search!) and tab | `\n\n+` (consecutive blank lines) |
+| `*`, `+`, `?` | Greedy quantifiers: `0+`, `1+`, `0..1` | `".*"` (first `"` to last `"`) |
+| `*?`, `+?`, `??` | Lazy quantifiers (stop at first match) | `".*?"` (each quoted string separately) |
+| `(...)` | Capture group (up to **9** groups per pattern) | `(\w+)\s*=\s*(.+)` |
+| `\.`, `\(`, `\)` | Escape metacharacters (`.`, `(`, `)`, `*`, `+`, `?`, `^`, `$`, `\`) | `func\((.*?)\)` |
+
+## 5.2. Escape Sequences & Capture Groups in "Replace"
+
+| Token | Inserts on Replacement |
+| :--- | :--- |
+| `\0` | Entire matched text |
+| `\1` .. `\9` | Text captured by the corresponding `(...)` group |
+| `\t` | Tab character |
+| `\n` | Newline (splits a single match into multiple lines!) |
+| `\\` | Literal backslash `\` |
+
+## 5.3. Practical Examples for `Ctrl+F7` (with `RegExp` checked)
+
+1. **Swap left and right sides of an assignment (`a = b` -> `b = a`)**:
+   * Search: `^(\s*)(\w+)\s*=\s*(.+)$`
+   * Replace: `\1\3 = \2`
+2. **Trim trailing spaces and tabs from all lines**:
+   * Search: `\s+$`
+   * Replace: *(leave empty)*
+3. **Collapse multiple consecutive blank lines into a single blank line**:
+   * Search: `\n\n+`
+   * Replace: `\n\n`
+4. **Wrap every number in square brackets (`42` -> `[42]`)**:
+   * Search: `\d+`
+   * Replace: `[\0]`
+5. **Convert 4 leading whitespace characters into a single tab** (or search `^` alone to indent every line with `\t`):
+   * Search: `^\s\s\s\s`
+   * Replace: `\t`
+6. **Split a comma-separated list into indented lines**:
+   * Search: `,\s*`
+   * Replace: `,\n\t`
+
+# 6. Macro Recording & Management (`Ctrl+.` / `Ctrl+M`)
+
+The editor includes a built-in keyboard macro recorder:
+* **`Ctrl+.`** — start / stop recording key sequences (navigation, selection, text input, deletion, commenting, etc.). When stopping, assign a name and hotkey (`Ctrl+<key>` or `Alt+<key>`).
+* **`Ctrl+M`** — open the Macro Manager to inspect recorded steps (`<C-Left>`, `<Sel-Word-R>`, `<Comment>`, `<Dup>`, etc.), run once (`[ Run ]` / `Enter`), repeat until EOF or end of selection (`[ Run All ]` / `a` key, press `Esc` to abort), or delete (`[ Delete ]` / `F8` / `Del`).
+
+# 7. Saving, Auto-`sudo`, Terminal Output & Help
+
+* **`F2`** — save file. If write access is denied (`EACCES` / `EPERM`, e.g., `/etc/...`), the editor automatically displays a red **`sudo`** password prompt and saves through the privileged helper.
+* **`F6`** — switch seamlessly between the built-in Viewer (`6Edit` <-> `6View`) while preserving the current line (prompts to save if modified).
+* **`Shift+F2`** — Save As (save under a new filename and re-detect syntax highlighting).
+* **`Ctrl+O`** — toggle terminal output screen (like FAR Manager) and return to the editor with `Ctrl+O`.
+* **`Hold Ctrl / Shift / Alt`** — dynamic `F1..F12` bar highlights available shortcuts for the held modifier.
+* **`F1`** — open the built-in interactive Editor Help with live key filtering.
+* **`Esc` / `F10` / `Ctrl+Q`** — exit editor (`[ Yes ] / [ No ] / [ Cancel ]` prompt if modified).
+
+@topic table | Built-in CSV / TSV Table Editor (Alt+Shift+F4)
+@source docs/TABLE.md
+
+# 1. Launch Modes
+
+The built-in full-screen tabular viewer and editor opens delimited text tables (`.csv`, `.tsv`, `.tab`, `.psv`, etc.) as aligned columns with continuous box-drawing grid lines:
+
+* **From `xCommander` panels**:
+  * `Alt+Shift+F4` — open the file under cursor in Table Editor (holding `Alt+Shift` highlights **`4Table`** on the bottom F-bar). When invoked on a directory/`..` or an empty `0`-byte file, prompts for filename, grid dimensions (`Cols x Rows`, e.g. `4x10`), and delimiter to generate a new table.
+  * `F9` -> `Files` -> `Table Editor (CSV)` — launch from the top menu bar.
+* **Switching between Table and Text modes**:
+  * Press `F4` (`TextEd`) inside Table Editor to switch directly to the built-in plain-text editor (`F4`) for the same file.
+
+# 2. Automatic Detection & Display Layout
+
+* **Automatic Delimiter Detection**: Scans the first lines of the file (ignoring quoted strings) to automatically detect `,` (Comma), `;` (Semicolon), `\t` (Tab), or `|` (Pipe). Press `F5` (`Delim`) to switch delimiters manually at any time.
+* **Smart Format Import (`/tmp/xc_import_*.csv`)**: Pressing `Alt+Shift+F4` on non-CSV formats automatically converts them into a persistent `/tmp/xc_import_<name>.csv` cache (asking whether to reuse the cached import or re-import on subsequent opens):
+  * **Spreadsheets (`.xlsx`, `.xls`, `.ods`)**: Prompts to select a worksheet if the workbook has multiple sheets (`ssconvert` / `libreoffice`).
+  * **SQLite Databases (`.sqlite`, `.sqlite3`, `.db`, or SQLite header)**: Lists database tables and exports the chosen table via `sqlite3`.
+  * **JSON / JSONL (`.json`, `.jsonl`, `.ndjson`)**: Flattens arrays of objects or line-delimited JSON records into table columns.
+  * **Whitespace-Separated Text**: Detects space-aligned text tables without standard delimiters and offers splitting by `2+ spaces` (aligned columns) or `any whitespace`.
+* **Automatic Code Page Detection**: Detects `UTF-8`, `UTF-8-BOM`, `WINDOWS-1251`, `CP866`, `KOI8-R`, and other encodings on open; press `F9` (`CodePg`) to reopen or convert the file encoding.
+* **Pinned Header Row (`F3`)**: The first row is pinned at the top with a horizontal separator (`─` / `┼`) and bold styling (`Header` / `NoHdr`).
+* **Auto-Hiding Cell Preview Bar**: When the active cell text exceeds its column width or contains newlines, an extra preview bar automatically appears above the bottom F-bar showing `[R:C]` and the full text; otherwise the table uses the full terminal height.
+
+# 3. Navigation, Editing, Sorting & Analytics
+
+## Cell & Mouse Navigation
+
+| Key / Action | Description |
+| :--- | :--- |
+| `Arrows` | Move active cell up / down / left / right |
+| `Shift+Arrows` | Select rectangular cell block (`Esc` clears selection) |
+| `Shift+Home` / `Shift+End` | Extend selection to first / last column in current row |
+| `Ctrl+Shift+Home` / `End` | Extend selection to start / end of table |
+| `Ctrl+A` | Select all data rows (press twice to include header row) |
+| `Tab` / `Shift+Tab` | Move to next / previous column |
+| `Home` / `End` | Jump to first / last column in current row |
+| `Ctrl+Home` / `Ctrl+End` | Jump to first / last row of table |
+| `Alt+F8` / `Ctrl+G` | Go to cell dialog (`150`, `150:4`, `C4`, `R150C4`, or Excel-style `B15`) |
+| `PageUp` / `PageDown` | Scroll one page up / down |
+| `Mouse Click / Drag` | Select cell or drag a rectangular block (with auto-scroll at screen edges) |
+| `Mouse Row# / Ctrl+Click` | Click row number to select entire row; `Ctrl+Click` column header to select entire column (plain click sorts) |
+| `Mouse Double-Click` | Edit clicked cell value immediately |
+| `Mouse Wheel` | Scroll rows up / down |
+
+## Editing, Rows, Columns & History
+
+| Key | Label | Action |
+| :--- | :--- | :--- |
+| `Enter` | — | Edit active cell value (auto-quotes delimiters and newlines per RFC 4180; includes persistent input history via `Up`/`Down` or `▼`) |
+| `Ctrl+C` / `Ctrl+X` | — | Copy / Cut active cell or selected block as TSV (compatible with Calc/Excel) |
+| `Ctrl+V` / `Shift+Ins` | — | Smart paste TSV grid with auto-expansion (or fill selected block with a single value) |
+| `Delete` | — | Clear active cell or selected block |
+| `Alt+C` | — | Clipboard & block menu: Copy entire row/column, Paste insert rows below |
+| `Ctrl+Z` / `Ctrl+R` | — | Undo / Redo last table change (up to 128 steps: edits, rows, columns, sort) |
+| `F11` / `Insert` | `InsRow` | Insert a new empty row below the current row |
+| `Ctrl+Shift+D` | — | Duplicate current row immediately below |
+| `Ctrl+Shift+Up/Down` | — | Move current row or selected block up / down (preserves pinned header row) |
+| `F8` | `DelRow` | Delete current row |
+| `Shift+F11` | `InsCol` | Insert a new empty column to the right of the current column |
+| `Shift+F8` | `DelCol` | Delete current column (with confirmation) |
+| `Ctrl+Shift+Left/Right` | — | Move current column or selected columns left / right |
+| `Alt+Left` / `Alt+Right` | — | Decrease / increase current column display width |
+| `F2` / `Shift+F2` / `Alt+F2` | `Save` / `SaveAs` / `Export` | Save table back to file, or export entire table / filtered rows / selected block to `.csv`, `.tsv`, `.xlsx`, `.ods`, `.json`, `.jsonl`, `.md`, `.html`, or `.db` (auto-detected by extension in `Shift+F2` or chosen via `Alt+F2` menu) |
+
+## Sorting, Search, Statistics & View Tools
+
+| Key | Label | Action |
+| :--- | :--- | :--- |
+| `F1` | `Help` | Open live-filtered Table Editor Help |
+| `F3` | `Header` / `NoHdr` | Toggle pinned header row |
+| `F4` | `TextEd` | Switch to built-in Text Editor for current file |
+| `F5` | `Delim` | Choose delimiter (`,`, `;`, `\t`, `|`) and re-parse |
+| `F6` | `Sort` | 3-state sort by current column: **Ascending (`▲`) -> Descending (`▼`) -> Reset** to original row order (auto-detects numeric vs text values) |
+| `F7` / `Shift+F7` | `Search` / `Next` | Search text across all table cells / Jump to next match |
+| `Ctrl+F7` | `Replace` | Find & Replace across table or selected block (supports `Case sensitive` & `RegExp` with `$1..$9`) |
+| `Ctrl+F` / `Esc` | — | Filter rows by case-insensitive substring or `=formula` (e.g. `=c3 > 4.5`, `=c1 >= 10 && c2 < 50`, with persistent history `Up`/`Down` or `▼`) / Clear selection or active filter |
+| `F9` | `CodePg` | Select or convert file code page |
+| `F12` / `Ctrl+I` | `Stats` | Show column statistics popup (`Total rows`, `Non-empty`, `Unique`, `Numeric count`, `Sum`, `Average`, `Min`, `Max`) |
+| `Ctrl+Alt+C` / `Ctrl+Alt+=` | — | Open ALG/RPN Calculator (`c0`/`s0` = row `#`, `c1..c64` numeric, `s1..s64` text columns; `Ctrl+J` writes to cell) / Evaluate active cell formula in place ([[calc|docs/CALC.md]]) |
+| `Alt+=` / `Ctrl+D` | — | Batch formula & series menu (fill formula down, evaluate column formulas with progress bar & `Esc` cancel, or `Ctrl+D` Fill Series / auto-numbering `start, step` / `ID-001, 1`) |
+| `F10` / `Esc` | `Quit` | Exit Table Editor (prompts if modified) |
+
+@topic calc | ALG / RPN Calculator & Formulas (Ctrl+Alt+C)
+@source docs/CALC.md
+
+# 1. Launch & Quick Evaluation Modes
+
+`xCommander` includes a fast, zero-dependency native C math engine (`src/calc.c`) accessible across every view:
+
+* **`Ctrl+Alt+C`** (or `F9` -> `Commands` -> `Calculator`): Opens the interactive calculator dialog (`21`-row window) displaying all 8 stack levels (`8..5`, `T, Z, Y, X`) with simultaneous `DEC` and `HEX` readouts, live `DEC`, `HEX`, `BIN`, and `SIZE` (`KiB`/`MiB`/`GiB`/`TiB`) conversions, and persistent `ans` variable.
+* **CLI Standalone & Popup (`xc --calc` / `xc --rpn [--popup]` / `xc -E "expr"`)**: Launch the interactive calculator directly from the shell (add `--popup` to spawn a dedicated compact `82x22` terminal window, or `-E` / `--eval` to evaluate an expression straight to `stdout`).
+* **`= <expression>` in the Panel Command Line**: Type `= 2^16 + 512` or `= size / 1024 / 1024` and press `Enter` for instant evaluation — displays `DEC` and `HEX` in the status toast and copies the decimal result to the clipboard without spawning a shell.
+* **`Ctrl+Alt+=` (Instant Inline Evaluation)**: Evaluates the selected text or expression on the current line in the `F4` Editor (including `5*65+5=` / `5*65+5=10` -> `5*65+5=330` and inside `Ctrl+.` / `Run All` macros) or evaluates the active cell in the `Alt+Shift+F4` Table Editor (`= c1 * c2`, `c1 c2 *`, etc.) in place.
+
+# 2. Algebraic (`ALG`) vs Reverse Polish Notation (`RPN`)
+
+Press **`Tab`** or **`F2`** inside the calculator dialog to toggle between **`ALG`** and **`RPN`** modes (RPN expressions like `12 4 *` are also auto-detected in `ALG` mode):
+
+| Feature | Algebraic Mode (`ALG`) | Reverse Polish Notation (`RPN`) |
+| :--- | :--- | :--- |
+| **Syntax** | `2 + 3 * (4 ^ 2)`, `sin(pi / 2)` | `2 3 4 2 ^ * +`, or step-by-step with `Enter` |
+| **Stack Ops** | `ans` holds last result | Live `X, Y, Z, T` stack; `dup`, `swap`, `drop`, `over`, `rot`, `clear`, `neg` |
+| **Operators** | `+`, `-`, `*`, `/`, `%`, `^` (`**`), `&`, `|`, `~`, `<<`, `>>` | `+`, `-`, `*`, `/`, `%`, `^`, `&`, `|`, `~`, `<<`, `>>` |
+| **Functions** | `sqrt`, `cbrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `ln`, `log`, `log2`, `exp`, `abs`, `floor`, `ceil`, `round`, `deg`, `rad`, `pow(a,b)`, `min(a,b)`, `max(a,b)`, `xor(a,b)` | Single-argument functions apply directly to top of stack `X` |
+| **Literals & Constants** | `0xFF` (hex), `0b1010` (bin), `64K`, `2M`, `1G`, `pi`, `e` | Same literals, suffixes, and constants |
+
+# 3. Context Variables & Actions
+
+* **Panels (`Ctrl+Alt+C` / `= expr`)**: `size` automatically equals the total byte size of marked items (or the item under cursor). Press `Ctrl+J` / `Shift+Enter` (`Insert`) to insert the result into the command line.
+* **User Menu (`F2`) & Associations**: Use `$(=expr)` inside custom commands (with `size`, `s1`=filename, `s2`=name without ext, `s3`=ext, `s4`=active dir).
+* **Any Input Field (`Ctrl+Alt+C` -> `Ctrl+J`)**: Press `Ctrl+Alt+C` inside any dialog text field (rename, search, filter, mkdir, series, etc.) to evaluate a number/string expression and press `Ctrl+J` / `Shift+Enter` (`Insert`) to paste the result directly at the cursor.
+* **Batch Rename (`[=expr]`)**: Use `[=expr]` inside Name/Ext masks (with `c0`=counter, `c1`=1-based index, `size`/`c2`=file bytes, `s1`=base name, `s2`=extension, e.g. `[=pad(c0*5,4)]_[N]` or `[N]_[=round(size/1024)]KB`).
+* **Viewer (`F3` -> `Ctrl+Alt+C`)**: `size` equals file size; in **Hex** mode `off` equals the current byte offset, and pressing `Ctrl+J` (`Insert`) jumps directly to the calculated byte offset.
+* **Built-in Editor (`F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=`)**: Variable `sel` (or `s0`) holds the currently selected text; evaluates numeric or string formulas (`Ctrl+J` replaces selection with result). Both `Ctrl+Alt+C` and `Ctrl+Alt+=` are recorded and replayed inside **keyboard macros (`Ctrl+.` / `Ctrl+M` -> `Run All`)**.
+* **Table Editor (`Alt+Shift+F4` -> `Ctrl+Alt+C` / `Ctrl+Alt+=` / `Alt+=`)**: `c0`/`s0` hold the current row number (`#`), `c1..c64` hold numeric values, and `s1..s64` hold string values of columns `1..64`; `Ctrl+J` or `Ctrl+Alt+=` writes the result to the active cell, while `Alt+=` fills a formula down or evaluates all formulas in the column (with `Ctrl+Z` Undo support).
+
+* **Find Files (`Alt+F7` -> `Formula filter`)**: Filter scanned entries using numeric metadata (`size`, `age` in seconds, `days`, `hours`, `mins`, `dir`, `link`, `depth`, `mode`, `uid`, `gid`), string variables (`name`, `ext`, `path`), size suffixes (`K`, `M`, `G`, `T`), and time suffixes (`d`, `h`, `w`, `y`), e.g. `size > 1M && age < 7d && !dir` or `depth <= 2 && (mode & 0x49) != 0`.
+
+# 4. UTF-8 String Expressions & Functions
+
+Expressions using double-quoted literals (`"..."`), string variables (`s0..s64`, `sel`), or string functions are evaluated automatically with full UTF-8 support:
+
+| Category | Functions & Examples |
+| :--- | :--- |
+| **Concatenation & Padding** | `s1 + " " + s2`, `"ID-" + pad(c0 - 1, 4)` -> `"ID-0001"`, `rep("-", 10)` |
+| **Case & Whitespace** | `upper(s1)`, `lower(s1)`, `title(s1)` (capitalizes first char), `trim(s1)` |
+| **Slicing (1-based `mid`)** | `left(s1, 3)`, `right(s1, 4)`, `mid(s1, 2, 5)` |
+| **Replace, Split & Unicode** | `replace(s1, "old", "new")`, `split(s1, ":", 2)`, `chr(1040)` -> `"А"` |
+| **Numeric String Metrics** | `len(s1)` (UTF-8 char count), `words(s1)`, `find(s1, "sub")` (1-based or `0`), `ord("А")` |
+
+@topic dialogs | Built-in :dialog System & .dialog Scripts
+@source docs/DIALOGS.md
+
+# 1. Overview and Architecture
+
+`xCommander` includes a built-in TUI dialog subsystem that lets you build interactive terminal workflows in **two ways**:
+1. **Externally (from shell, bash, or Python scripts)** — via the **`xc -D`** (`--dialog`) CLI flag.
+2. **Internally (inside a running `xCommander` session)** — via the built-in **`:dialog`** (`:D`) command from the command line, terminal screen (`Ctrl+O`), User Menu (`F2`), command history (`Alt+F8`), and batch execution (`Ctrl+G`).
+
+## Key Architectural Highlights
+* **Transparent ANSI Overlay via `/dev/tty`**: without `--bg`, dialogs render directly over the current terminal output without clearing the screen, restoring cursor position and screen content upon exit.
+* **Clean `stdout` for Command Substitution (`$(...)`)**: all overlay UI rendering is written directly to `/dev/tty`, while `stdout` receives **only the resulting string** (typed text or chosen menu item). This allows clean capture like `VAR=$(xc -D input ...)` in shell scripts.
+* **Native In-Process Execution inside `xc`**: `:dialog` / `:D` draws directly over the dual panels in the current process without spawning a child `xc` instance.
+* **Red Warning Theme (`--warn` / `-w` / `warn`)**: highlights the dialog window in red (matching the `sudo` elevation prompt) for critical actions.
+* **Custom Background (`--bg <color>`)**: supports color names (`darkblue`, `black`, `cyan`, etc.), `0..255` palette indices, and 24-bit HEX colors (`#RRGGBB`).
+
+# 2. External CLI Mode: `xc -D` / `xc --dialog`
+
+```bash
+xc -D [--bg <color>] [--warn|-w] <subcommand> [arguments...]
+```
+
+## 2.1. `msg` — Scrollable Message Box (Default)
+Scroll with `Up`/`Down`, `PgUp`/`PgDn`, or mouse wheel. Close with `Enter`, `Esc`, `Space`, `E`, or clicking `{ Enter }`.
+```bash
+xc -D "Done" "Backup completed successfully.\nNo errors found."
+git status -s | xc -D "Git Status" -
+xc -D --bg "#1e1e2e" msg "Release" "Build v1.0 finished"
+```
+
+## 2.2. `confirm` — Confirmation Prompt (`Yes` / `No`)
+Displays `{ Yes }` and `[ No ]`. Navigate with `Left`/`Right`, `Tab`, `Y`/`N`, `Enter`, `Esc`, or mouse click. Exits `0` on **Yes**, `1` on **No** or **Esc**.
+```bash
+xc -D confirm "Deploy" "Push changes to production?" && git push
+```
+
+## 2.3. `input` — UTF-8 Text Input Field
+Supports text selection (`Shift+Arrows`, `Ctrl+A`), word navigation (`Ctrl+Left`/`Right`), and system clipboard (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`). Prints entered text to `stdout`; exits `0` (`OK`) or `1` (`Cancel`/`Esc`).
+```bash
+MSG=$(xc -D input "Git Commit" "Enter commit message:") && git commit -m "$MSG"
+BRANCH=$(xc -D input "Branch" "Branch name:" "feat/") && git checkout -b "$BRANCH"
+```
+
+## 2.4. `menu` — Interactive Selection Menu
+Navigate with `Up`/`Down`, `PgUp`/`PgDn`, `Home`/`End`, mouse wheel, or mouse click. Prints chosen item to `stdout`; exits `0` (`Enter`/click) or `1` (`Esc`).
+```bash
+ENV=$(xc -D menu "Environment" "dev" "staging" "prod") && echo "Selected: $ENV"
+BRANCH=$(git branch --format='%(refname:short)' | xc -D menu "Branch" -) && git checkout "$BRANCH"
+```
+
+## 2.5. `buttons` — Horizontal Action Button Row
+Displays a row of clickable action buttons (renders as a compact 3-line box when prompt text is empty `""`). Controls: `Left`/`Right`, `Tab`, `1..9` number hotkeys, mouse click, `Enter`/`Space`, or `Esc` (cancel, exit code `1`).
+```bash
+ACT=\$(xc -D buttons "Power" "" "light" "xgimi" "server" "all off")
+xc -D --warn buttons "Warning" "Choose action:" "Reset" "Exit"
+```
+
+## 2.6. `image` — Image & Raw `RGB`/`RGBA` Raster Viewer (Kitty Graphics)
+Renders `PNG` (zero-copy direct file transfer), `JPG`/`WebP`/`GIF`/`BMP` (via `magick`/`ffmpeg`), and raw `RGB`/`RGBA` (via `WxH` in filename or explicit `rgb 1920x1080` / `rgba 1920x1080` tokens) plus `.ppm`/`.pam`. Controls: `+`/`-`/`0` (zoom), `Shift+Arrows` / `WASD` (pan), `Left`/`Right`/`Tab` or `1..9` (buttons), `Esc` (close).
+```bash
+ACT=\$(xc -D image "Elevation Map" /tmp/dem.png "Save" "Close")
+xc -D image "Slice" /dev/shm/frame.raw rgba 1920x1080 "OK"
+:dialog image "Screenshot" docs/screenshot.png "Save|Close"
+```
+
+## 2.7. `form` — Run Dialog from a Spec File (or `stdin`)
+The spec file can have any filename or extension (e.g., `deploy.dialog`):
+```ini
+type=confirm           # msg | confirm | input | menu
+title=Deploy Project
+bg=#1e1e2e             # optional background color
+text=Push build to production server?\nAll services will restart.
+default=feat/new       # initial value for type=input
+items=dev|staging|prod # pipe-separated items for type=menu
+```
+Run with `xc -D form deploy.dialog && ./deploy.sh` or `cat deploy.dialog | xc -D form -`.
+
+# 3. Built-in Mode inside `xCommander`: `:dialog` and `:D`
+
+Invoke dialogs from the command line, `Ctrl+O` terminal screen, User Menu (**`F2`**), command history (**`Alt+F8`**), or batch apply (**`Ctrl+G`**) without spawning a child `xc` process:
+```text
+:dialog "Title" "Message text"
+:D docs/DIALOGS.md
+:dialog confirm "Question" "Continue execution?"
+:dialog input "Title" "Prompt" "Default"
+:dialog menu "Choose" "Item 1" "Item 2" "Item 3"
+:dialog buttons "Power" "" "light" "xgimi" "server" "all off"
+:dialog --warn confirm "Danger" "Continue?"
+:dialog ~/.config/xcommander/power.dialog
+```
+
+## Inline `$(:dialog ...)` Substitution, `&&` Chains & `$XC_DIALOG_OUT`
+```ini
+c:	Git Commit | MSG=\$(:dialog input "Git Commit" "Message:") && git commit -m "$MSG"
+d:	Deploy Confirm | :dialog confirm "Deploy" "Push changes?" && git push
+t:	Test Chain | VAL=\((:dialog input "Input" "Name:" "test") && :dialog "Result" "Entered: \)VAL"
+```
+* `$(:dialog input ...)` and `$(:dialog menu ...)` expand in-place over the panels; pressing `Esc` or `Cancel` aborts the entire chain.
+* Variable assignments (`VAR=value`) in `&&` chains are stored in the process environment and expanded as `$VAR` / `${VAR}` in subsequent commands.
+* Standalone `:dialog input ...` or `:dialog menu ...` also exports the result to **`$XC_DIALOG_OUT`** for subsequent commands (e.g. `:dialog "Result" "Selected: $XC_DIALOG_OUT"`).
+* In `Ctrl+G`, FAR-style macros are supported: `:dialog "File" "Name: !.!\nDir: !/"`.
+
+# 4. `.dialog` Script Files (Compact One-Line & `key=value` Formats)
+
+Any `.dialog` file can be run directly via **`Enter`** in `xCommander` panels (configured in `~/.config/xcommander/assoc`), via **`:dialog file.dialog`**, or from the terminal via **`xc -D file.dialog`**.
+
+## 4.1. Compact One-Line Scripting Syntax
+Each line is a step (`msg`, `confirm`, `input`, `menu`, `buttons`, variable assignment `VAR = "..."`, `if`/`else`/`endif`, or `!` shell command). Supports `warn` (`theme=red`), `$VAR` / `${VAR}` expansion, and `~/` home paths: Pressing `Cancel` or `Esc` at any prompt aborts the remaining steps:
+```ini
+confirm "Build Check" "Script works!\nStart build?" bg=#1e1e2e
+input "Release" "Archive name:" "backup_test" -> NAME
+menu "Format" "tar.gz|zip|7z" -> EXT
+msg "Summary" "Creating NAME.{EXT}"
+! echo "Done: NAME.{EXT}"
+```
+
+## 4.2. Built-in Panel Context Variables
+Inside `.dialog` scripts, panel context variables are automatically populated:
+* `${FILE}` — filename or directory under cursor
+* `${NAME}` — filename without extension
+* `${EXT}` — file extension (without dot)
+* `${DIR}` — active panel directory path
+* `${OTHER_DIR}` — passive panel directory path
+* `${SELECTED}` — space-separated quoted marked filenames (or `"${FILE}"` if none marked)
+* `${COUNT}` — number of marked items (or `1`)
+
+## 4.3. Conditional Branching (`if` / `else` / `endif`)
+Supports nested `if ${VAR} == "..."` (or `=`), `if ${VAR} != "..."`, `else`, and `endif` (or `fi`):
+```ini
+menu "Action for \${FILE}" "Archive|Permissions|Delete" -> ACT
+if \${ACT} == "Archive"
+    input "Archive" "Output filename:" "\${NAME}.tar.gz" -> ARCH
+    ! tar -czf "ARCH" {SELECTED}
+else
+    if \${ACT} == "Permissions"
+        ! ls -ld \${SELECTED}
+    else
+        confirm "Delete" "Delete \${FILE}?"
+        ! rm -rf "\${FILE}"
+    endif
+endif
+```
+
+# 5. Control Unix Socket `XC_SOCK` & Unified Client `xc -S` (`--send`)
+
+At startup, each `xCommander` instance opens `/tmp/xc_<pid>.sock` (and updates `/tmp/xc_latest.sock`), exporting its path to **`XC_SOCK`**.
+
+To avoid manual socket boilerplate in Python/Bash/C scripts, use **`xc -S <command>`** (or `--send`):
+- If launched from inside `xc` (`$XC_SOCK`) or alongside a running instance (`/tmp/xc_latest.sock`), the command is delivered over the socket in ~1 ms.
+- If no `xc` instance is running yet (e.g. launched from FAR or a plain terminal), `xc -S` automatically spawns a new `xc` window in Kitty/xterm, waits for the socket to become ready, and executes the exact same command.
+
+```python
+import os, subprocess
+
+if os.environ.get("XC_SOCK") and os.fork() > 0:
+    os._exit(0)  # immediately release the panel when launched from inside xc
+
+res = subprocess.run(
+    ["xc", "-S", 'image "Live Raster" /dev/shm/frame_1920x1080.rgba "Save|Close"'],
+    text=True, capture_output=True
+)
+print(res.stdout.strip())  # OK:Save or CANCEL
+```
+Supported commands via socket / `xc -S`: any dialog (`image`, `buttons`, `input`, `menu`, `confirm`, `msg`, `script.dialog`) as well as panel & `TmpPanel` commands (`cd <path>`, `reload`, `view <file>`, `edit <file>`, `tmp_save <file.lst>`, `tmp_load <file.lst>`, `tmp_add <path|file.lst>`, `tmp_clear`, `ping`) and non-blocking top-right status toast notifications: `status [sec] [info|ok|warn|err|pair=N] Text...` (`0` = persistent, empty `status` = dismiss).
+
+> **Note (`F3` Viewer):** Large `JPEG`/`WebP` files use fast DCT pre-scaling to terminal pixel dimensions (`TIOCGWINSZ`) and exact cell aspect-ratio centering.
+
+> **Note (Android MTP in `Alt+F1` / `Alt+F2`):** Connected MTP phones are detected with zero delay via `/sys/bus/usb/devices` and `/run/user/$UID/gvfs`, mounted on demand via `gio mount` (releasing KDE `kiod6` if busy), and unmounted via `F8`/`Del`.
+
+> **Note (Image Viewer in `F3`):** Opens large images quickly in fit-to-screen mode, automatically loads full resolution on the first `+` zoom (capped safely at `4096px` for GPU compatibility), and preserves aspect ratio during panning.
+
+@topic plugins | Plugins API & Custom Extensions (F11)
+@source docs/PLUGINS.md
+
+`xCommander` (`xc`) supports external plugins written in Python, Bash, C, or any compiled language. Pressing `F11` (or clicking `11Plugin` on the bottom bar) opens the Plugins menu from anywhere in the interface: file panels, built-in editor (`F4`), or viewer (`F3`).
+
+# 1. Plugin Directory & Organization
+
+- **Location:** `~/.config/xcommander/plugins/`
+- **Executable requirement:** Any file with execute permissions (`chmod +x`) appears in the `F11` menu.
+- **Custom display name:** Add `# XC_PLUGIN: My Plugin Name` (or `// XC_PLUGIN: ...`) within the first 12 lines of a script to override its filename in the menu.
+- **Subdirectories:** Create subfolders (e.g., `plugins/Math/`, `plugins/Git/`) to group plugins into collapsible `[Folder]` entries for clean organization.
+- **Quick edit:** Highlight any plugin in the `F11` menu and press `F4` to edit it directly in the built-in editor.
+- **User Hotkeys (`F9` & `plugin_configs`):** Press `F9` on any plugin in the `F11` menu to bind a single-key shortcut (`a-z`, `0-9`, or `Backspace` to clear). Bindings are stored in `~/.config/xcommander/plugin_configs` (`relative_path | key=<char>`) and work from the root `F11` menu even for plugins inside subfolders. Press `F2` in the `F11` menu to edit `plugin_configs` directly.
+- **Macro Integration (`Ctrl+.`):** Editor macro recording captures keys pressed inside the `F11` Plugins menu and plugin dialogs (e.g., `Ctrl+.` -> `F11` -> `<key>` -> dialog input -> `Ctrl+.`), synchronizing plugin startup during macro playback.
+
+# 2. Context Environment Variables
+
+When a plugin is launched via `F11`, `xc` spawns it asynchronously and sets the following environment variables so the plugin knows where it was invoked from:
+
+| Variable | Values / Description |
+| :--- | :--- |
+| `XC_SOCK` | Path to the active instance UNIX socket (`/tmp/xc_<PID>.sock`) for IPC calls (`xc -c ...` or direct `AF_UNIX`). |
+| `XC_CONTEXT` | Where `F11` was pressed: `panels`, `editor`, or `viewer`. |
+| `XC_FILE` | Full path to the file under the cursor (in `panels`) or the currently open file (in `editor` / `viewer`). |
+| `XC_LINE` | Current 1-based cursor line in `editor` or top line in `viewer` (`0` in `panels`). |
+| `XC_COL` | Current 1-based column in `editor` or horizontal scroll offset in `viewer` (`0` in `panels`). |
+| `XC_SEL_TEXT` | Currently selected text in `editor` (`F4`), or empty string otherwise. |
+
+# 3. Example Plugin (Context-Aware Calculator)
+
+Save as `~/.config/xcommander/plugins/calc.py` and run `chmod +x ~/.config/xcommander/plugins/calc.py`:
+
+```python
+#!/usr/bin/env python3
+# XC_PLUGIN: Calculator
+
+import math, os, socket
+
+def xc_call(cmd: str) -> str:
+    sock = os.environ.get("XC_SOCK") or "/tmp/xc_latest.sock"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect(sock)
+        s.sendall((cmd.strip() + "\n").encode("utf-8"))
+        s.shutdown(socket.SHUT_WR)
+        return s.recv(65536).decode("utf-8", errors="replace").strip()
+
+ctx = os.environ.get("XC_CONTEXT", "panels")
+sel = os.environ.get("XC_SEL_TEXT", "").strip()
+expr_default = sel if (sel and "\n" not in sel and len(sel) < 120) else "2 * (10 + 5)"
+
+resp = xc_call(f':dialog input "Calculator [{ctx}]" "Expression:" "{expr_default}"')
+if resp.startswith("OK:"):
+    expr = resp[3:].strip()
+    env = {k: getattr(math, k) for k in dir(math) if not k.startswith("_")}
+    env.update({"abs": abs, "round": round, "hex": hex, "bin": bin})
+    try:
+        res = eval(expr, {"__builtins__": {}}, env)
+        xc_call(f':dialog msg "Result [{ctx}]" "{expr} = {res}"')
+        xc_call(f'status 4 ok {expr} = {res}')
+    except Exception as e:
+        xc_call(f':dialog msg "Error" "{e}"')
+```
+
+See [[ipc|UNIX Socket IPC API]] and [[dialogs|Built-in Dialogs]] for all commands a plugin can send back to `xc`.
+
+# 4. Example Plugin in C (Compiled Binary)
+
+`xc` scans the first 32 KB of executable files for the `XC_PLUGIN:` marker, so compiled C/C++/Rust/Go binaries can embed their display title directly in `.rodata` using `__attribute__((used))`:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+__attribute__((used))
+static const char xc_plugin_meta[] = "XC_PLUGIN: File Info (C Binary)\n";
+
+static void xc_send(const char *cmd) {
+	const char *sock = getenv("XC_SOCK");
+	if (!sock || !*sock) sock = "/tmp/xc_latest.sock";
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return;
+	struct sockaddr_un addr = { .sun_family = AF_UNIX };
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
+	if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+		dprintf(fd, "%s\n", cmd);
+		shutdown(fd, SHUT_WR);
+		char r[512];
+		while (read(fd, r, sizeof(r)) > 0) {}
+	}
+	close(fd);
+}
+
+int main(void) {
+	const char *ctx = getenv("XC_CONTEXT");
+	const char *file = getenv("XC_FILE");
+	char msg[1024];
+	snprintf(msg, sizeof(msg), ":dialog msg \"C Plugin [%s]\" \"Target file:\n%s\"",
+		ctx ? ctx : "panels", file && *file ? file : "(none)");
+	xc_send(msg);
+	xc_send("status 3 ok C plugin executed");
+	return 0;
+}
+```
+
+Compile directly into the plugins folder:
+```bash
+gcc -O2 file_info.c -o ~/.config/xcommander/plugins/file_info
+```
+
+# 5. Minimal Example Plugin in Bash
+
+Bash plugins can use the built-in `xc -c` CLI client without opening sockets manually:
+
+```bash
+#!/usr/bin/env bash
+# XC_PLUGIN: File Info (Bash)
+
+INFO=\$(stat -c "%n — %s bytes (%A)" "\$XC_FILE" 2>/dev/null || echo "No file selected")
+xc -c ":dialog msg \"Bash Plugin [$XC_CONTEXT]\" \"$INFO\""
+xc -c "status 3 ok Done"
+```
+
+Save as `~/.config/xcommander/plugins/info.sh` and run `chmod +x ~/.config/xcommander/plugins/info.sh`.
+
+# 6. Built-in Editor (`F4`) IPC Commands
+
+When a file is open in the built-in editor (`F4` / `Shift+F4`), plugins can inspect the buffer around the cursor and insert or replace code directly via `$XC_SOCK` (all edits push a single `Undo` step for `Ctrl+Z`). If no editor buffer is active, these commands return `NO_EDITOR`.
+
+| Command | Response | Description |
+| :--- | :--- | :--- |
+| `ed_get_info` | `OK:<line>|<col>|<total>|<sel_lines>|<path>` | Current 1-based cursor line/column, total line count, selected line count (`0` if none), and file path. |
+| `ed_get_line [line]` | `OK:<base64_utf8>` | Returns the current line (or 1-based `line`) encoded in Base64 without trailing newline. |
+| `ed_get_context [before] [after]` | `OK:<start_line>|<cur_line>|<base64_utf8>` | Returns a window of lines around the cursor (default: `30` before, `15` after) encoded in Base64. |
+| `ed_insert <text>` | `OK` | Inserts UTF-8 text at the current cursor position. |
+| `ed_insert_b64 <base64>` | `OK` | Decodes Base64 UTF-8 text (safe for multi-line code and quotes) and inserts it at the cursor. |
+| `ed_replace_sel <text>` | `OK` | Replaces the active selection with `text` (or inserts at cursor if nothing is selected). |
+| `ed_replace_sel_b64 <base64>` | `OK` | Decodes Base64 UTF-8 text and replaces the active selection (or inserts at cursor). |
+| `ed_goto <line> [col]` | `OK` | Moves the cursor to 1-based `line` and `col` (default `1`) and clears selection. |
+
+Example (replace selection or insert Base64 snippet in Python):
+```python
+import base64, os, socket
+
+def xc_cmd(cmd: str) -> str:
+	s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+	s.connect(os.environ.get("XC_SOCK", "/tmp/xc_latest.sock"))
+	s.sendall((cmd + "\n").encode())
+	s.shutdown(socket.SHUT_WR)
+	out = s.recv(65536).decode("utf-8", errors="replace").strip()
+	s.close()
+	return out
+
+b64 = base64.b64encode(b"// Generated by plugin\n").decode("ascii")
+xc_cmd(f"ed_replace_sel_b64 {b64}")
+```
+
+# 7. Unified IPC Protocol `v2` (`<module>.<action>`)
+
+In addition to legacy `v1` commands (fully preserved for backward compatibility), `xc` supports a unified `v2` socket protocol with consistent namespaces, standardized responses, and **pipelining** (multiple `
+`-separated commands over a single socket connection).
+
+## Response Format
+* `OK` or `OK <payload>` — command succeeded.
+* `CANCEL` — interactive dialog was cancelled by the user.
+* `ERR <CODE> <message>` — error (`NO_EDITOR`, `NOT_FOUND`, `OUT_OF_RANGE`, `BAD_ARGS`, `IO`, `OOM`, `UNKNOWN_CMD`).
+
+## `v2` Command Reference
+
+| Namespace | Command | Response | Description |
+| :--- | :--- | :--- | :--- |
+| **`sys.*`** | `sys.ping` | `OK PONG` | Health check. |
+| | `sys.exec <cmd>` | `OK <exit_code>` | Run shell command and reload panels. |
+| | `sys.view <file>` / `sys.edit <file>` | `OK` | Open file in built-in viewer (`F3`) or editor (`F4`). |
+| **`panel.*`** | `panel.state` | `OK <side>\|<left_dir>\|<right_dir>\|<marked>` | Active side (`left`/`right`), paths, and marked count. |
+| | `panel.list [active\|other\|left\|right]` | `OK <count>\n<type>\t<size>\t<mtime>\t<mark>\t<name>...` | Tab-separated directory listing (`d`/`l`/`f`). |
+| | `panel.marked` | `OK <count>\n<path1>...` | Marked file paths (or current item if none marked). |
+| | `panel.cd <dir>` / `cd_left` / `cd_right` | `OK` | Change directory in active, left, or right panel. |
+| | `panel.select <name>` | `OK` / `ERR NOT_FOUND ...` | Move panel cursor to matching filename. |
+| | `panel.mark <mask>` / `panel.unmark_all` | `OK <count>` / `OK` | Mark files by glob mask or clear selection. |
+| | `panel.compare` / `panel.reload` | `OK` | Compare directories or reload panels. |
+| **`temp.*`** | `temp.add <path_or_lst>` / `temp.load` / `temp.save` / `temp.clear` | `OK <count>` / `OK` | Manage virtual Temp Panel (`*.lst` or individual paths). |
+| **`ed.*`** | `ed.info` | `OK <line>\|<col>\|<total>\|<sel_lines>\|<path>` | Active editor cursor position, line count, selection, and path. |
+| | `ed.line [line]` / `ed.context [before] [after]` | `OK <b64>` / `OK <start>\|<cur>\|<b64>` | Read line or context window in Base64. |
+| | `ed.insert [--b64] <data>` / `ed.replace_sel [--b64] <data>` | `OK` | Insert or replace selection in active editor (`Ctrl+Z` undoable). |
+| | `ed.goto <line> [col]` | `OK` | Jump to 1-based line and column. |
+| **`ui.*`** | `ui.dialog <spec>` / `ui.status [ttl] [style] <text>` | `OK [val]` / `CANCEL` | Show native `:dialog` or status toast. |
+
+## Pipelining Example (Python)
+```python
+import os, socket
+
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.connect(os.environ.get("XC_SOCK", "/tmp/xc_latest.sock"))
+s.sendall(b"panel.state\npanel.list active\n")
+s.shutdown(socket.SHUT_WR)
+print(s.recv(65536).decode("utf-8", errors="replace"))
+s.close()
+```
+
+@topic ipc | Unix Socket IPC & Remote Control (xc -c)
+@source docs/SOCKET_API.md
+
+`xCommander` (`xc`) runs a local UNIX domain socket server (`/tmp/xc_<PID>.sock`, symlinked to `/tmp/xc_latest.sock`, exported via `XC_SOCK`).
+
+# 1. CLI Client (`--send`, `--cmd`, `-c`)
+```bash
+xc -c "get_state"
+xc --cmd "status ok Done"
+xc --send "mark *.png"
+```
+Connects to `$XC_SOCK` or `/tmp/xc_latest.sock` (auto-launches `xc` if not running), prints the response to `stdout`, and exits with `0` (or `1` on timeout / `CANCEL`).
+
+# 2. Commands
+
+## State Introspection
+- `ping` -> `PONG`
+- `get_state` / `get_paths` -> `KEY=VALUE` lines (`ACTIVE`, `LEFT_DIR`, `RIGHT_DIR`, `CURRENT_FILE`, `OTHER_FILE`, `MARKED_COUNT`)
+- `get_marked` -> Full paths of marked files (1 per line, or current file if none marked)
+
+## Navigation & Selection
+- `cd <path>` / `cd_left <path>` / `cd_right <path>` -> Change panel directory
+- `select <filename>` -> Move cursor to file (`OK` / `NOT_FOUND`)
+- `mark <mask>` -> Mark files matching wildcard mask (`OK:<count>`)
+- `unmark_all` -> Clear all selection marks
+- `compare_dirs` -> Compare panels and mark newer/missing files
+- `reload` -> Reload both panels keeping cursor
+
+## Virtual Temp Panel (`TmpPanel`)
+- `tmp_add <path|.lst>` -> Add path or append `.lst` and open `TmpPanel` (`OK:<count>`)
+- `tmp_load <file.lst>` -> Replace `TmpPanel` with `.lst` (`OK:<count>`)
+- `tmp_save <file.lst>` -> Save `TmpPanel` to `.lst` (`OK:<count>`)
+- `tmp_clear` -> Clear `TmpPanel`
+
+## UI & Actions
+- `status [ttl] [color] <msg>` -> Top-right toast (`ttl` sec, default `4`; colors: `info`, `ok`, `warn`, `err`, `pair=<N>`)
+- `view <path>` / `edit <path>` -> Open file in `F3` viewer or `F4` editor
+- `exec <shell_cmd>` -> Run command synchronously and reload panels (`OK:<rc>`)
+- `:dialog ...` -> Invoke any built-in dialog (see `docs/DIALOGS.md`)
+
+# 3. Examples
+
+## Bash
+```bash
+eval "$(xc -c get_state)"
+echo "Active: $ACTIVE | Current: $CURRENT_FILE"
+while IFS= read -r f; do
+	[ -n "$f" ] && echo "Processing: $f"
+done < <(xc -c get_marked)
+xc -c "status 3 ok Batch finished"
+```
+
+## Python
+```python
+import os, socket
+
+def xc_send(cmd: str) -> str:
+	sock = os.environ.get("XC_SOCK") or "/tmp/xc_latest.sock"
+	with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+		s.connect(sock)
+		s.sendall((cmd.strip() + "\n").encode())
+		s.shutdown(socket.SHUT_WR)
+		return s.recv(65536).decode(errors="replace")
+
+state = dict(l.split("=", 1) for l in xc_send("get_state").splitlines() if "=" in l)
+xc_send("mark *.py")
+xc_send("status 4 info Marked Python files")
+```
+
+## C
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+int xc_call(const char *cmd, char *out, size_t sz) {
+	const char *p = getenv("XC_SOCK");
+	if (!p || !*p) p = "/tmp/xc_latest.sock";
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) return -1;
+	struct sockaddr_un a = { .sun_family = AF_UNIX };
+	snprintf(a.sun_path, sizeof(a.sun_path), "%s", p);
+	if (connect(fd, (struct sockaddr *)&a, sizeof(a)) != 0) { close(fd); return -1; }
+	dprintf(fd, "%s\n", cmd);
+	shutdown(fd, SHUT_WR);
+	ssize_t n = read(fd, out, sz - 1);
+	out[n > 0 ? n : 0] = '\0';
+	close(fd);
+	return 0;
+}
+```
