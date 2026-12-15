@@ -1398,7 +1398,9 @@ int main(int argc, char **argv) {
 			setenv("XC_IN_POPUP", "1", 1);
 			const char *mode_arg = (opts.calc_mode == 2) ? "--rpn" : "--calc";
 			if (system("command -v kitty >/dev/null 2>&1") == 0) {
-				execlp("kitty", "kitty", "-o", "initial_window_width=82c", "-o", "initial_window_height=22c", "--title", "xCommander Calculator", self, mode_arg, (char *)NULL);
+				mkdir("/tmp/xc_calc_cache", 0700);
+				setenv("XDG_CACHE_HOME", "/tmp/xc_calc_cache", 1);
+				execlp("kitty", "kitty", "--class", "xc-calc", "-o", "remember_window_size=no", "-o", "initial_window_width=82c", "-o", "initial_window_height=22c", "--title", "xCommander Calculator", self, mode_arg, (char *)NULL);
 			} else if (system("command -v xfce4-terminal >/dev/null 2>&1") == 0) {
 				execlp("xfce4-terminal", "xfce4-terminal", "--geometry=82x22", "-T", "xCommander Calculator", "-e", self, mode_arg, (char *)NULL);
 			} else if (system("command -v xterm >/dev/null 2>&1") == 0) {
