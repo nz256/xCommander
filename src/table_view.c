@@ -19,6 +19,8 @@
 #include "exec.h"
 #include "table_view.h"
 #include "calc.h"
+#include "macro.h"
+static MacroBank g_tbl_macros;
 #include "progress.h"
 
 typedef struct {
@@ -887,11 +889,17 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 		for (int r = (ts->has_header ? 1 : 0); r < ts->row_count; r++) if (tbl_row_matches_filter(ts, r)) mcnt++;
 		snprintf(f_ind, sizeof(f_ind), " [Filter:%.16s %d/%d]", ts->filter_query, mcnt, ts->row_count - (ts->has_header ? 1 : 0));
 	}
-	char rinfo[224];
+	char rinfo[240];
 	snprintf(rinfo, sizeof(rinfo), " [TABLE]%s%s [%s] [Delim:%s] R:%d/%d C:%d/%d ",
 		f_ind, s_ind, ts->encoding[0] ? ts->encoding : "UTF-8", dname, ts->cur_row + 1, ts->row_count, ts->cur_col + 1, ts->max_cols);
 	int rlen = (int)strlen(rinfo);
-	if (w > rlen + 4) mvprintw(0, 1, "%s%.*s", ts->modified ? "*" : "", w - rlen - 3, bn);
+	int rec_w = g_tbl_macros.recording ? 6 : 0;
+	if (w > rlen + rec_w + 4) mvprintw(0, 1, "%s%.*s", ts->modified ? "*" : "", w - rlen - rec_w - 3, bn);
+	if (g_tbl_macros.recording && w > rlen + rec_w) {
+		attrset(COLOR_PAIR(17) | A_BOLD);
+		mvprintw(0, w - rlen - rec_w, " REC ");
+		attrset(COLOR_PAIR(2));
+	}
 	if (w > rlen) mvprintw(0, w - rlen, "%s", rinfo);
 
 	const char *cur_val = tbl_get_cell(ts, ts->cur_row, ts->cur_col);
@@ -1450,6 +1458,9 @@ void ui_table_file(const char *filepath) {
 	if (lrc < 0) return;
 	if (!lrc) { ui_message("Error", "Cannot open table file"); return; }
 	int open_text_ed = 0; curs_set(0);
+	if (!g_tbl_macros.loaded) { macro_bank_init(&g_tbl_macros, "Table Macros", "table_macros.conf"); g_tbl_macros.loaded = 1; }
+	macro_bank_activate_hooks(&g_tbl_macros);
+	int macro_batch_mode = 0, macro_batch_prev_y = -1, macro_batch_end_y = -1;
 	while (1) {
 		int h, w; getmaxyx(stdscr, h, w);
 		const char *cv = tbl_get_cell(&ts, ts.cur_row, ts.cur_col);
@@ -1474,8 +1485,56 @@ void ui_table_file(const char *filepath) {
 		printf("\033[?2026h"); fflush(stdout);
 		wnoutrefresh(stdscr); doupdate();
 		printf("\033[?2026l"); fflush(stdout);
-		InputEvent ev = input_read();
+		InputEvent ev = {ACT_NONE, 0, -1, -1};
+		int from_macro = 0;
+		if (g_tbl_macros.play_slot >= 0) {
+			if (macro_bank_play_step(&g_tbl_macros, &ev)) from_macro = 1;
+			else {
+				int keep = 0;
+				if (macro_batch_mode && !input_check_esc()) {
+					int lim = (macro_batch_end_y >= 0 && macro_batch_end_y < ts.row_count) ? macro_batch_end_y : (ts.row_count - 1);
+					if (ts.cur_row > macro_batch_prev_y && ts.cur_row <= lim) {
+						macro_batch_prev_y = ts.cur_row;
+						g_tbl_macros.play_slot = macro_batch_mode - 1;
+						g_tbl_macros.play_pos = 0;
+						keep = 1;
+					}
+				}
+				if (!keep) { macro_batch_mode = 0; macro_batch_end_y = -1; }
+				continue;
+			}
+		} else {
+			ev = input_read();
+		}
 		if (ev.action == ACT_RESIZE) { endwin(); refresh(); clearok(stdscr, TRUE); continue; }
+		if (!from_macro && ev.action == ACT_MACRO_REC) {
+			if (!g_tbl_macros.recording) { g_tbl_macros.recording = 1; g_tbl_macros.rec_len = 0; }
+			else { g_tbl_macros.recording = 0; if (g_tbl_macros.rec_len > 0) macro_bank_prompt_save(&g_tbl_macros); }
+			continue;
+		}
+		if (!from_macro && g_tbl_macros.recording && macro_bank_is_recordable(ev.action)) {
+			macro_bank_rec_step(&g_tbl_macros, ev);
+		} else if (!from_macro && !g_tbl_macros.recording && ev.action == ACT_CTRL_CHAR && ev.ch == L'm') {
+			int run_all = 0;
+			int mslot = macro_bank_manager(&g_tbl_macros, &run_all);
+			if (mslot >= 0) {
+				g_tbl_macros.play_slot = mslot; g_tbl_macros.play_pos = 0;
+				if (run_all) {
+					macro_batch_mode = mslot + 1;
+					if (ts.sel_active) {
+						int r1, c1, r2, c2; tbl_sel_bounds(&ts, &r1, &c1, &r2, &c2);
+						ts.cur_row = r1; ts.cur_col = c1; ts.sel_active = 0; macro_batch_end_y = r2;
+					} else {
+						macro_batch_end_y = ts.row_count - 1;
+					}
+					macro_batch_prev_y = ts.cur_row;
+				}
+			}
+			continue;
+		} else if (!from_macro && !g_tbl_macros.recording && ev.action != ACT_NONE) {
+			int mslot = macro_bank_find_key(&g_tbl_macros, ev.action, ev.ch);
+			if (mslot >= 0) { g_tbl_macros.play_slot = mslot; g_tbl_macros.play_pos = 0; continue; }
+		}
 		if (ev.action == ACT_MOUSE_LEFT || ev.action == ACT_MOUSE_DBL || ev.action == ACT_MOUSE_DRAG) {
 			int is_drag = (ev.action == ACT_MOUSE_DRAG), ext_mod = (g_mod_shift || g_mod_ctrl);
 			int max_data_y = h - (has_prev ? 2 : 1);
@@ -1544,6 +1603,12 @@ void ui_table_file(const char *filepath) {
 		}
 		if (ev.action == ACT_ESC && ts.sel_active) { ts.sel_active = 0; continue; }
 		if (ev.action == ACT_ESC && ts.filter_query[0]) { ts.filter_query[0] = 0; ui_set_status_toast("Filter cleared", 2, 12); continue; }
+		if (!from_macro && g_tbl_macros.recording && ev.action == ACT_ESC) {
+			g_tbl_macros.recording = 0;
+			g_tbl_macros.rec_len = 0;
+			ui_set_status_toast("Macro recording cancelled", 2, 12);
+			continue;
+		}
 		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard unsaved table changes?")) continue; break; }
 		if (ev.action == ACT_F4) { if (ts.modified && !ui_confirm("Unsaved Table", "Discard table changes and open in Text Editor?")) continue; open_text_ed = 1; break; }
 		if (ev.action == ACT_F1) ui_table_help();
@@ -1695,7 +1760,8 @@ void ui_table_file(const char *filepath) {
 			tbl_load_row_vars(&ts, ctx);
 			char hint[128], out[1024] = "";
 			snprintf(hint, sizeof(hint), "Table [R%d:C%d]: c0=row(#), c1..c%d, ans | Ctrl+J: Write", ts.cur_row + 1, ts.cur_col + 1, ctx->col_count);
-			if (ui_calc_dialog(tbl_get_cell(&ts, ts.cur_row, ts.cur_col), hint, out, sizeof(out)) && out[0]) {
+			g_macro_in_modal = 1; int cok = ui_calc_dialog(tbl_get_cell(&ts, ts.cur_row, ts.cur_col), hint, out, sizeof(out)); g_macro_in_modal = 0;
+			if (cok && out[0]) {
 				tbl_push_undo(&ts);
 				tbl_set_cell(&ts, ts.cur_row, ts.cur_col, out);
 			}
@@ -1744,7 +1810,8 @@ void ui_table_file(const char *filepath) {
 		} else if (ev.action == ACT_ENTER) {
 			char ebuf[2048], tbuf[64]; snprintf(ebuf, sizeof(ebuf), "%s", tbl_get_cell(&ts, ts.cur_row, ts.cur_col));
 			snprintf(tbuf, sizeof(tbuf), "Edit Cell [R%d:C%d]", ts.cur_row + 1, ts.cur_col + 1);
-			if (ui_input_hist(tbuf, "Cell value:", ebuf, sizeof(ebuf), "tbl_cell")) { tbl_push_undo(&ts); tbl_set_cell(&ts, ts.cur_row, ts.cur_col, ebuf); }
+			g_macro_in_modal = 1; int eok = ui_input_hist(tbuf, "Cell value:", ebuf, sizeof(ebuf), "tbl_cell"); g_macro_in_modal = 0;
+			if (eok) { tbl_push_undo(&ts); tbl_set_cell(&ts, ts.cur_row, ts.cur_col, ebuf); }
 		} else if (ev.action == ACT_SHIFT_UP || ev.action == ACT_SHIFT_DOWN || ev.action == ACT_SHIFT_LEFT || ev.action == ACT_SHIFT_RIGHT ||
 		           ev.action == ACT_SHIFT_HOME || ev.action == ACT_SHIFT_END || ev.action == ACT_CTRL_SHIFT_HOME || ev.action == ACT_CTRL_SHIFT_END) {
 			if (!ts.sel_active) { ts.sel_active = 1; ts.sel_anchor_r = ts.cur_row; ts.sel_anchor_c = ts.cur_col; }

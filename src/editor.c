@@ -859,8 +859,8 @@ static int ed_macro_manager(int *out_run_all) {
 	WINDOW *win = newwin(bh, bw, sy, sx);
 	wbkgd(win, COLOR_PAIR(5));
 
-	const char *btns[4] = {"[ Run ]", "[ Run All ]", "[ Delete ]", "[ Close ]"};
-	int total_bw = 7 + 2 + 11 + 2 + 10 + 2 + 9;
+	const char *btns[4] = {"[ Run ]", "[ All Lines ]", "[ Delete ]", "[ Close ]"};
+	int total_bw = 7 + 2 + 13 + 2 + 10 + 2 + 9;
 	int sel = 0, top = 0, btn = 0, run_slot = -1;
 
 	while (1) {
@@ -931,10 +931,12 @@ static int ed_macro_manager(int *out_run_all) {
 			}
 		}
 		if (ev.action == ACT_ESC || ev.action == ACT_F10 || ev.action == ACT_CTRL_Q) break;
-		if (ev.action == ACT_CHAR && (ev.ch == L'a' || ev.ch == L'A')) {
-			if (out_run_all) *out_run_all = 1;
-			run_slot = idx[sel];
-			break;
+		if (ev.action == ACT_CHAR) {
+			wchar_t hc = towlower(ev.ch);
+			if (hc == L'r' || hc == L'к') { run_slot = idx[sel]; break; }
+			else if (hc == L'a' || hc == L'ф') { if (out_run_all) *out_run_all = 1; run_slot = idx[sel]; break; }
+			else if (hc == L'd' || hc == L'в') ev.action = ACT_F8;
+			else if (hc == L'c' || hc == L'с') break;
 		}
 		if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) { if (sel > 0) sel--; }
 		else if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) { if (sel + 1 < cnt) sel++; }
@@ -2631,6 +2633,12 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 		}
 		if (ev.action == ACT_CTRL_MSG) { g_macro_in_modal = 1; ctrl_sock_handle(); g_macro_in_modal = 0; clearok(stdscr, TRUE); continue; }
 		if (ev.action == ACT_NONE) continue;
+		if (!from_macro && g_ed_macro_rec && ev.action == ACT_ESC) {
+			g_ed_macro_rec = 0;
+			g_ed_rec_len = 0;
+			ui_set_status_toast("Macro recording cancelled", 2, 12);
+			continue;
+		}
 		if (!from_macro && ev.action == ACT_MACRO_REC) {
 			if (!g_ed_macro_rec) {
 				g_ed_macro_rec = 1;
