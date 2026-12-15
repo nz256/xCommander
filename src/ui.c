@@ -16,6 +16,7 @@
 #include <wchar.h>
 #include <wctype.h>
 #include "ui.h"
+#include "calc.h"
 #include "kitty_gfx.h"
 #include "info_panel.h"
 #include "widgets.h"
@@ -3232,6 +3233,33 @@ static void expand_menu_cmd(const char *tmpl, char *out, size_t out_size) {
 				j += rlen;
 				i++;
 				continue;
+			}
+		}
+		if (tmpl[i] == '$' && tmpl[i + 1] == '(' && tmpl[i + 2] == '=') {
+			int depth = 1; size_t k = i + 3;
+			while (tmpl[k] && depth > 0) {
+				if (tmpl[k] == '(') depth++;
+				else if (tmpl[k] == ')') depth--;
+				k++;
+			}
+			if (depth == 0) {
+				char expr[512]; size_t el = (k - 1) - (i + 3);
+				if (el >= sizeof(expr)) el = sizeof(expr) - 1;
+				memcpy(expr, tmpl + i + 3, el); expr[el] = '\0';
+				CalcContext ctx; calc_ctx_init(&ctx);
+				ctx.var_size = (active_panel && active_panel->count > 0) ? (double)active_panel->files[active_panel->selected].size : 0.0;
+				ctx.col_count = 4;
+				snprintf(ctx.str_cols[1], sizeof(ctx.str_cols[0]), "%s", cur_name);
+				snprintf(ctx.str_cols[2], sizeof(ctx.str_cols[0]), "%s", name_noext);
+				snprintf(ctx.str_cols[3], sizeof(ctx.str_cols[0]), "%s", ext_only);
+				snprintf(ctx.str_cols[4], sizeof(ctx.str_cols[0]), "%s", act_path);
+				char res_s[512] = "", err_s[128] = ""; int istr = 0;
+				if (calc_eval_any(&ctx, expr, res_s, sizeof(res_s), &istr, err_s, sizeof(err_s))) {
+					size_t rl = strlen(res_s);
+					if (j + rl >= out_size) rl = out_size - 1 - j;
+					memcpy(out + j, res_s, rl); j += rl;
+				}
+				i = k - 1; continue;
 			}
 		}
 		out[j++] = tmpl[i];

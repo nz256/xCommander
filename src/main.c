@@ -822,6 +822,8 @@ typedef struct {
 	int dialog_menu;
 	int dialog_buttons;
 	int dialog_image;
+	int calc_mode;
+	const char *eval_expr;
 	const char *dialog_menu_items[128];
 	int dialog_menu_count;
 	const char *dialog_bg;
@@ -839,6 +841,8 @@ static void print_cli_help(const char *prog) {
 	printf("Options:\n");
 	printf("  -e[LINE[:POS]] [FILE], --edit  Open FILE (or '-' for stdin) in built-in editor\n");
 	printf("  -v[LINE] [FILE], --view        Open FILE (or '-' for stdin) in built-in viewer\n");
+	printf("      --calc, --rpn              Open interactive ALG/RPN calculator overlay\n");
+	printf("  -E, --eval EXPR                Evaluate math/RPN/string expression and print result\n");
 	printf("  -D, --dialog [msg|confirm|input|menu|form] ...    Show TUI dialog (outputs choice/text)\n");
 	printf("      --bg COLOR                 Dialog background (name, 0..255, or #RRGGBB)\n");
 	printf("  -V, --version                  Show version and build number\n");
@@ -870,6 +874,10 @@ static int parse_startup_args(int argc, char **argv, StartupOpts *opts) {
 			}
 			continue;
 		}
+		if (strcmp(argv[i], "--calc") == 0) { opts->calc_mode = 1; continue; }
+		if (strcmp(argv[i], "--rpn") == 0) { opts->calc_mode = 2; continue; }
+		if ((strcmp(argv[i], "-E") == 0 || strcmp(argv[i], "--eval") == 0) && i + 1 < argc) { opts->eval_expr = argv[++i]; continue; }
+		if (strncmp(argv[i], "--eval=", 7) == 0) { opts->eval_expr = argv[i] + 7; continue; }
 		if (strcmp(argv[i], "--bg") == 0 && i + 1 < argc) {
 			opts->dialog_bg = argv[++i];
 			continue;
@@ -1380,6 +1388,18 @@ int main(int argc, char **argv) {
 	int arg_res = parse_startup_args(argc, argv, &opts);
 	if (arg_res != 0) return (arg_res > 0) ? 0 : 1;
 	if (opts.send_cmd) return run_send_client(opts.send_cmd);
+	if (opts.eval_expr) {
+		setlocale(LC_ALL, "");
+		CalcContext *ctx = calc_global_ctx();
+		if (opts.calc_mode == 2) ctx->rpn_mode = 1;
+		char out[1024] = "", err[160] = ""; int istr = 0;
+		if (calc_eval_any(ctx, opts.eval_expr, out, sizeof(out), &istr, err, sizeof(err))) {
+			printf("%s\n", out);
+			return 0;
+		}
+		fprintf(stderr, "Calc error: %s\n", err[0] ? err : "Invalid expression");
+		return 1;
+	}
 
 	char pipe_tmp[64] = "";
 	int dialog_stdin = (opts.dialog_mode && ((opts.dialog_arg1 && strcmp(opts.dialog_arg1, "-") == 0) || (opts.dialog_arg2 && strcmp(opts.dialog_arg2, "-") == 0)));
@@ -1432,6 +1452,16 @@ int main(int argc, char **argv) {
 	idcok(stdscr, FALSE);
 	scrollok(stdscr, FALSE);
 	input_enable_raw();
+	if (opts.calc_mode) {
+		if (!opts.dialog_bg || ui_apply_bg_color(opts.dialog_bg) != 0) { bkgd(COLOR_PAIR(1)); refresh(); }
+		CalcContext *ctx = calc_global_ctx();
+		if (opts.calc_mode == 2) ctx->rpn_mode = 1;
+		char out[256] = "";
+		int ins = ui_calc_dialog("", "Tab: ALG/RPN | Enter: Eval | Ctrl+J: Print & Exit | Esc: Close", out, sizeof(out));
+		endwin();
+		if (ins && out[0]) printf("%s\n", out);
+		return 0;
+	}
 	if (opts.dialog_mode) {
 		if (opts.dialog_bg) {
 			if (ui_apply_bg_color(opts.dialog_bg) != 0) {
