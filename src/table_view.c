@@ -2,6 +2,8 @@
 #include <errno.h>
 #include <ncurses.h>
 #include <stdio.h>
+#include <ctype.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -17,6 +19,7 @@
 #include "exec.h"
 #include "table_view.h"
 #include "calc.h"
+#include "progress.h"
 
 typedef struct {
 	char **cells;
@@ -263,9 +266,21 @@ static void tbl_swap_cols(TableState *ts, int c1, int c2) {
 	ts->cur_col = c2; ts->modified = 1; tbl_recalc_widths(ts);
 }
 
+static void tbl_load_row_vars_at(const TableState *ts, int row, CalcContext *ctx);
+static void tbl_sel_bounds(const TableState *ts, int *r1, int *c1, int *r2, int *c2);
+
 static int tbl_row_matches_filter(const TableState *ts, int r) {
 	if (!ts->filter_query[0]) return 1;
 	if (ts->has_header && r == 0) return 1;
+	const char *fq = ts->filter_query;
+	while (*fq == ' ' || *fq == '\t') fq++;
+	if (*fq == '=') {
+		CalcContext ctx; calc_ctx_init(&ctx);
+		tbl_load_row_vars_at(ts, r, &ctx);
+		double val = 0.0; char err[128] = "";
+		if (!calc_eval(&ctx, fq + 1, &val, err, sizeof(err))) return 0;
+		return (fabs(val) > 1e-12) ? 1 : 0;
+	}
 	for (int c = 0; c < ts->rows[r].col_count; c++) {
 		if (ts->rows[r].cells[c] && strcasestr(ts->rows[r].cells[c], ts->filter_query)) return 1;
 	}
@@ -676,7 +691,7 @@ static const char *tbl_get_cell(const TableState *ts, int r, int c) {
 	return ts->rows[r].cells[c] ? ts->rows[r].cells[c] : "";
 }
 
-static void tbl_set_cell(TableState *ts, int r, int c, const char *val) {
+static void tbl_set_cell_raw(TableState *ts, int r, int c, const char *val) {
 	if (r < 0 || r >= ts->row_count || c < 0) return;
 	if (c >= ts->rows[r].col_count) {
 		char **nc = realloc(ts->rows[r].cells, (size_t)(c + 1) * sizeof(char *));
@@ -686,7 +701,12 @@ static void tbl_set_cell(TableState *ts, int r, int c, const char *val) {
 	}
 	free(ts->rows[r].cells[c]);
 	ts->rows[r].cells[c] = strdup(val ? val : "");
-	ts->modified = 1; tbl_recalc_widths(ts);
+	ts->modified = 1;
+}
+
+static void tbl_set_cell(TableState *ts, int r, int c, const char *val) {
+	tbl_set_cell_raw(ts, r, c, val);
+	tbl_recalc_widths(ts);
 }
 
 static int g_tbl_sort_col = 0, g_tbl_sort_desc = 0;
@@ -1014,13 +1034,73 @@ static int tbl_cell_looks_like_formula(const char *s) {
 	return 0;
 }
 
+static void tbl_fill_series(TableState *ts) {
+	char spec[128] = "1, 1";
+	if (!ui_input("Fill Series / Numbering (Ctrl+D)", "Start, Step (e.g. 1, 1 or 10, 5 or ID-001, 1):", spec, sizeof(spec)) || !spec[0]) return;
+	char *comma = strrchr(spec, ',');
+	double step = 1.0;
+	if (comma) {
+		*comma = 0;
+		char *ep = NULL; double st = strtod(comma + 1, &ep);
+		if (ep && ep != comma + 1) step = st;
+	}
+	char *s = spec; while (*s == ' ' || *s == '\t') s++;
+	size_t slen = strlen(s); while (slen > 0 && (s[slen - 1] == ' ' || s[slen - 1] == '\t')) s[--slen] = 0;
+	if (!*s) return;
+	char prefix[96] = ""; int pad_w = 0; double cur_val = 1.0;
+	char *ep = NULL; double v0 = strtod(s, &ep);
+	if (ep && ep != s && *ep == 0) {
+		cur_val = v0;
+		if (s[0] == '0' && isdigit((unsigned char)s[1]) && !strchr(s, '.')) pad_w = (int)strlen(s);
+	} else {
+		size_t dpos = slen;
+		while (dpos > 0 && isdigit((unsigned char)s[dpos - 1])) dpos--;
+		if (dpos < slen) {
+			snprintf(prefix, sizeof(prefix), "%.*s", (int)dpos, s);
+			pad_w = (int)(slen - dpos);
+			cur_val = strtod(s + dpos, NULL);
+		} else {
+			snprintf(prefix, sizeof(prefix), "%s", s);
+			cur_val = 1.0;
+		}
+	}
+	int r1 = ts->cur_row, c1 = ts->cur_col, r2 = ts->row_count - 1, c2 = ts->cur_col;
+	if (ts->sel_active) tbl_sel_bounds(ts, &r1, &c1, &r2, &c2);
+	int total = r2 - r1 + 1, filled = 0, pushed = 0, cancelled = 0;
+	UiProgress prog; int use_prog = (total > 500);
+	if (use_prog) { progress_open(&prog, "Filling Series (Esc=Cancel)", 0); prog.total_files = total; }
+	for (int r = r1; r <= r2 && r < ts->row_count; r++) {
+		if (use_prog) {
+			prog.done_files = r - r1;
+			if (((r - r1) & 255) == 0 && progress_update(&prog, prefix[0] ? prefix : "Series", NULL, 0, 0, 0)) { cancelled = 1; break; }
+		}
+		if (r1 != r2 && !tbl_row_matches_filter(ts, r)) continue;
+		for (int c = c1; c <= c2 && c < ts->max_cols; c++) {
+			char nbuf[128], out[224];
+			if (pad_w > 0 && fabs(cur_val - round(cur_val)) < 1e-11 && cur_val >= 0)
+				snprintf(nbuf, sizeof(nbuf), "%0*lld", pad_w, (long long)llround(cur_val));
+			else calc_format_number(cur_val, nbuf, sizeof(nbuf));
+			snprintf(out, sizeof(out), "%s%s", prefix, nbuf);
+			if (!pushed) { tbl_push_undo(ts); pushed = 1; }
+			tbl_set_cell_raw(ts, r, c, out);
+			filled++; cur_val += step;
+		}
+	}
+	if (use_prog) progress_close(&prog);
+	if (pushed) tbl_recalc_widths(ts);
+	if (cancelled) ui_set_status_toast("Cancelled (partial series kept)", 3, 86);
+	else { char toast[64]; snprintf(toast, sizeof(toast), "Filled %d cell(s)", filled); ui_set_status_toast(toast, 3, 12); }
+}
+
 static void tbl_batch_eval_column(TableState *ts) {
-	const char *items[2] = {
+	const char *items[3] = {
 		"1. Fill formula down (current -> bottom)",
-		"2. Evaluate formulas in column"
+		"2. Evaluate formulas in column",
+		"3. Fill series / numbering (Ctrl+D)"
 	};
 	char picked[64] = "";
-	if (!ui_dialog_menu("Batch Formula (Alt+=)", items, 2, picked, sizeof(picked))) return;
+	if (!ui_dialog_menu("Batch Formula & Series (Alt+=)", items, 3, picked, sizeof(picked))) return;
+	if (picked[0] == '3') { tbl_fill_series(ts); return; }
 	int fill_down = (picked[0] == '1');
 	char formula[1024] = "";
 	if (fill_down) {
@@ -1028,10 +1108,17 @@ static void tbl_batch_eval_column(TableState *ts) {
 		if (!formula[0]) { ui_message("Batch Formula", "Current cell is empty"); return; }
 	}
 	int start_r = fill_down ? ts->cur_row : ((ts->has_header && ts->row_count > 1) ? 1 : 0);
-	int ok_cnt = 0, pushed = 0;
+	int total = ts->row_count - start_r;
+	int ok_cnt = 0, pushed = 0, cancelled = 0;
 	char first_err[160] = "";
 	CalcContext *ctx = calc_global_ctx();
+	UiProgress prog; int use_prog = (total > 500);
+	if (use_prog) { progress_open(&prog, "Evaluating Column (Esc=Cancel)", 0); prog.total_files = total; }
 	for (int r = start_r; r < ts->row_count; r++) {
+		if (use_prog) {
+			prog.done_files = r - start_r;
+			if (((r - start_r) & 255) == 0 && progress_update(&prog, formula, NULL, 0, 0, 0)) { cancelled = 1; break; }
+		}
 		if (!tbl_row_matches_filter(ts, r)) continue;
 		const char *expr = fill_down ? formula : tbl_get_cell(ts, r, ts->cur_col);
 		if (!fill_down && !tbl_cell_looks_like_formula(expr)) continue;
@@ -1039,13 +1126,16 @@ static void tbl_batch_eval_column(TableState *ts) {
 		char out[1024] = "", err[128] = ""; int istr = 0;
 		if (calc_eval_any(ctx, expr, out, sizeof(out), &istr, err, sizeof(err))) {
 			if (!pushed) { tbl_push_undo(ts); pushed = 1; }
-			tbl_set_cell(ts, r, ts->cur_col, out);
+			tbl_set_cell_raw(ts, r, ts->cur_col, out);
 			ok_cnt++;
 		} else if (!first_err[0]) {
 			snprintf(first_err, sizeof(first_err), "Row %d: %s", r + 1, err);
 		}
 	}
-	if (first_err[0]) ui_message("Formula Error", first_err);
+	if (use_prog) progress_close(&prog);
+	if (pushed) tbl_recalc_widths(ts);
+	if (cancelled) ui_set_status_toast("Cancelled (partial result kept, Ctrl+Z to undo)", 3, 86);
+	else if (first_err[0]) ui_message("Formula Error", first_err);
 	else if (ok_cnt > 0) {
 		char toast[64]; snprintf(toast, sizeof(toast), "Evaluated %d cell(s)", ok_cnt);
 		ui_set_status_toast(toast, 3, 12);
@@ -1457,9 +1547,15 @@ void ui_table_file(const char *filepath) {
 		else if (ev.action == ACT_F2) tbl_save_file(&ts);
 		else if (ev.action == ACT_SHIFT_F2) tbl_export_smart(&ts, NULL);
 		else if (ev.action == ACT_ALT_F2) tbl_export_menu(&ts); else if (ev.action == ACT_CTRL_F) {
-			if (ui_input("Filter Rows (Ctrl+F)", "Substring to filter rows (empty = show all):", ts.filter_query, sizeof(ts.filter_query))) {
+			if (ui_input("Filter Rows (Ctrl+F)", "Substring or =formula (e.g. =c3 > 4.5, empty = show all):", ts.filter_query, sizeof(ts.filter_query))) {
 				int min_r = ts.has_header ? 1 : 0;
-				if (!tbl_row_matches_filter(&ts, ts.cur_row)) {
+				const char *fq = ts.filter_query; while (*fq == ' ' || *fq == '\t') fq++;
+				if (*fq == '=' && min_r < ts.row_count) {
+					CalcContext ctx; calc_ctx_init(&ctx); tbl_load_row_vars_at(&ts, min_r, &ctx);
+					double v = 0.0; char err[128] = "";
+					if (!calc_eval(&ctx, fq + 1, &v, err, sizeof(err))) { ui_message("Filter Formula Error", err); ts.filter_query[0] = 0; }
+				}
+				if (ts.filter_query[0] && !tbl_row_matches_filter(&ts, ts.cur_row)) {
 					for (int rr = min_r; rr < ts.row_count; rr++) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; ts.top_row = rr; break; }
 				}
 			}
@@ -1600,6 +1696,8 @@ void ui_table_file(const char *filepath) {
 				tbl_push_undo(&ts);
 				tbl_set_cell(&ts, ts.cur_row, ts.cur_col, out);
 			}
+		} else if (ev.action == ACT_CTRL_D) {
+			tbl_fill_series(&ts);
 		} else if (ev.action == ACT_ALT_CHAR && (ev.ch == L'=' || ev.ch == L'+')) {
 			tbl_batch_eval_column(&ts);
 		} else if (ev.action == ACT_CTRL_ALT_EQ) {

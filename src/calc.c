@@ -243,15 +243,51 @@ static double alg_shift(AlgParser *ap) {
 	return v;
 }
 
-static double alg_bitand(AlgParser *ap) {
+static double alg_cmp(AlgParser *ap) {
 	double v = alg_shift(ap);
-	while (!ap->err[0]) { alg_skip(ap); if (*ap->p == '&') { ap->p++; v = (double)((int64_t)llround(v) & (int64_t)llround(alg_shift(ap))); } else break; }
+	while (!ap->err[0]) {
+		alg_skip(ap);
+		if (ap->p[0] == '<' && ap->p[1] == '=') { ap->p += 2; v = (v <= alg_shift(ap) + 1e-11) ? 1.0 : 0.0; }
+		else if (ap->p[0] == '>' && ap->p[1] == '=') { ap->p += 2; v = (v >= alg_shift(ap) - 1e-11) ? 1.0 : 0.0; }
+		else if (ap->p[0] == '<' && ap->p[1] != '<') { ap->p++; v = (v < alg_shift(ap) - 1e-11) ? 1.0 : 0.0; }
+		else if (ap->p[0] == '>' && ap->p[1] != '>') { ap->p++; v = (v > alg_shift(ap) + 1e-11) ? 1.0 : 0.0; }
+		else break;
+	}
+	return v;
+}
+
+static double alg_eq(AlgParser *ap) {
+	double v = alg_cmp(ap);
+	while (!ap->err[0]) {
+		alg_skip(ap);
+		if (ap->p[0] == '=' && ap->p[1] == '=') { ap->p += 2; v = (fabs(v - alg_cmp(ap)) < 1e-11) ? 1.0 : 0.0; }
+		else if (ap->p[0] == '!' && ap->p[1] == '=') { ap->p += 2; v = (fabs(v - alg_cmp(ap)) >= 1e-11) ? 1.0 : 0.0; }
+		else break;
+	}
+	return v;
+}
+
+static double alg_bitand(AlgParser *ap) {
+	double v = alg_eq(ap);
+	while (!ap->err[0]) { alg_skip(ap); if (ap->p[0] == '&' && ap->p[1] != '&') { ap->p++; v = (double)((int64_t)llround(v) & (int64_t)llround(alg_eq(ap))); } else break; }
+	return v;
+}
+
+static double alg_bitor(AlgParser *ap) {
+	double v = alg_bitand(ap);
+	while (!ap->err[0]) { alg_skip(ap); if (ap->p[0] == '|' && ap->p[1] != '|') { ap->p++; v = (double)((int64_t)llround(v) | (int64_t)llround(alg_bitand(ap))); } else break; }
+	return v;
+}
+
+static double alg_logand(AlgParser *ap) {
+	double v = alg_bitor(ap);
+	while (!ap->err[0]) { alg_skip(ap); if (ap->p[0] == '&' && ap->p[1] == '&') { ap->p += 2; double r = alg_bitor(ap); v = (fabs(v) > 1e-12 && fabs(r) > 1e-12) ? 1.0 : 0.0; } else break; }
 	return v;
 }
 
 static double alg_expr(AlgParser *ap) {
-	double v = alg_bitand(ap);
-	while (!ap->err[0]) { alg_skip(ap); if (*ap->p == '|') { ap->p++; v = (double)((int64_t)llround(v) | (int64_t)llround(alg_bitand(ap))); } else break; }
+	double v = alg_logand(ap);
+	while (!ap->err[0]) { alg_skip(ap); if (ap->p[0] == '|' && ap->p[1] == '|') { ap->p += 2; double r = alg_logand(ap); v = (fabs(v) > 1e-12 || fabs(r) > 1e-12) ? 1.0 : 0.0; } else break; }
 	return v;
 }
 
