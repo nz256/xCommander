@@ -15,6 +15,7 @@
 #include "xc.h"
 #include "input.h"
 #include "ui.h"
+#include "help.h"
 #include "panel.h"
 #include "widgets.h"
 #include "editor.h"
@@ -280,6 +281,7 @@ static int ui_find_prompt(FindCtx *ctx) {
 			else if (hit == 1) { curs_set(0); delwin(win); touchwin(stdscr); return 0; }
 			else continue;
 		}
+		if (ev.action == ACT_F1) { ui_find_help(); touchwin(win); continue; }
 		if (ev.action == ACT_ESC) { curs_set(0); delwin(win); touchwin(stdscr); return 0; }
 		if (ev.action == ACT_ENTER || ((field == 6 || field == 7) && ev.action == ACT_CHAR && ev.ch == ' ')) {
 			if (field == 7) { curs_set(0); delwin(win); touchwin(stdscr); return 0; }
@@ -407,6 +409,7 @@ int ui_find_files(const char *start_dir, char *out_path, size_t out_sz) {
 
 		printf("\033[?2026h"); fflush(stdout); wnoutrefresh(win); doupdate(); printf("\033[?2026l"); fflush(stdout);
 		InputEvent ev = input_read();
+		if (ev.action == ACT_F1) { ui_find_help(); touchwin(win); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F10) break;
 		if (ev.action == ACT_UP) { sel--; continue; }
 		if (ev.action == ACT_DOWN) { sel++; continue; }

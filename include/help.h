@@ -10,5 +10,6 @@ void ui_help(void);
 void ui_editor_help(void);
 void ui_table_help(void);
 void ui_calc_help(void);
+void ui_find_help(void);
 
 #endif

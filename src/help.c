@@ -365,7 +365,14 @@ static void draw_styled_text(WINDOW *win, int y, int x, int max_w, const char *t
 
 static int ui_help_topic_picker(const HlpDoc *doc, int cur_idx) {
 	int h, w; getmaxyx(stdscr, h, w);
-	int bw = (w - 10 > 58) ? 58 : (w - 4); if (bw < 30) bw = w - 2;
+	int max_tw = 42;
+	for (int t = 0; t < doc->topic_count; t++) {
+		int tw = utf8_disp_width(doc->topics[t].title, strlen(doc->topics[t].title)) + 8;
+		if (tw > max_tw) max_tw = tw;
+	}
+	int bw = max_tw;
+	if (bw > w - 6) bw = w - 6;
+	if (bw < 30) bw = w - 2;
 	int bh = doc->topic_count + 4; if (bh > h - 4) bh = h - 4;
 	int sy = (h - bh) / 2, sx = (w - bw) / 2;
 	WINDOW *win = newwin(bh, bw, sy, sx); wbkgd(win, (chtype)g_ui_theme.win_bg);
@@ -378,8 +385,19 @@ static int ui_help_topic_picker(const HlpDoc *doc, int cur_idx) {
 		for (int i = 0; i < vis && top + i < doc->topic_count; i++) {
 			int idx = top + i;
 			wattrset(win, (idx == sel) ? g_ui_theme.btn_focus : g_ui_theme.win_bg);
-			mvwhline(win, 1 + i, 1, ' ', bw - 2);
-			mvwprintw(win, 1 + i, 2, "%d. %-*.*s", idx + 1, bw - 7, bw - 7, doc->topics[idx].title);
+			mvwhline(win, 1 + i, 2, ' ', bw - 4);
+			char num[16];
+			snprintf(num, sizeof(num), "%d. ", idx + 1);
+			mvwprintw(win, 1 + i, 2, "%s", num);
+			int col = (int)strlen(num), max_c = bw - 4;
+			const char *p = doc->topics[idx].title;
+			while (*p && col < max_c) {
+				wchar_t wc; int bl = mbtowc(&wc, p, MB_CUR_MAX);
+				if (bl <= 0) { waddch(win, (unsigned char)*p); p++; col++; continue; }
+				int cw = wcwidth(wc); if (cw < 0) cw = 1;
+				if (col + cw > max_c) break;
+				waddnstr(win, p, bl); p += bl; col += cw;
+			}
 		}
 		wattrset(win, g_ui_theme.win_bg);
 		mvwprintw(win, bh - 1, 2, " Enter: Open | Esc: Back ");
@@ -416,7 +434,7 @@ void ui_help_topic(const char *topic_id) {
 	int cur_topic = find_topic_idx(&doc, topic_id), top = 0;
 	int hist_topic[MAX_HIST], hist_top[MAX_HIST], hist_len = 0;
 	char filter[128] = "";
-	int flen = 0, search_mode = 0, act_link_row = -1, act_link_idx = -1;
+	int flen = 0, search_mode = 0, act_link_row = -1, act_link_idx = -1, btn_focus = 3;
 
 	while (1) {
 		int h, w; getmaxyx(stdscr, h, w);
@@ -425,7 +443,7 @@ void ui_help_topic(const char *topic_id) {
 		int sy = (h - bh) / 2, sx = (w - bw) / 2;
 		WINDOW *win = newwin(bh, bw, sy, sx); wbkgd(win, (chtype)g_ui_theme.win_bg);
 
-		int vis = bh - 6;
+		int vis = bh - 5;
 		int *v_lines = malloc((size_t)(doc.line_count + 1) * sizeof(int));
 		int *v_topics = malloc((size_t)(doc.line_count + 1) * sizeof(int));
 		int v_total = 0;
@@ -458,32 +476,14 @@ void ui_help_topic(const char *topic_id) {
 			if (act_link_idx >= 0 && act_link_idx < ahl->link_count) act_tgt = ahl->links[act_link_idx].target;
 		}
 		/* Top topic tabs bar: 1..7 */
-		/* Row 1: Topic tabs 1..7 (hotkeys 1..7 when filter is empty + mouse click) */
-		const char *tab_lbls[MAX_TOPICS];
-		char tab_bufs[MAX_TOPICS][40];
-		int tab_cnt = 0, tx_chk = 2;
-		for (int t = 0; t < doc.topic_count; t++) {
-			char cap[28], hk[4];
-			snprintf(cap, sizeof(cap), "%s", doc.topics[t].id);
-			if (cap[0] >= 'a' && cap[0] <= 'z') cap[0] = (char)(cap[0] - 'a' + 'A');
-			if (!strcmp(cap, "Ipc")) snprintf(cap, sizeof(cap), "IPC");
-			snprintf(tab_bufs[t], sizeof(tab_bufs[t]), "[ %d:%s ]", t + 1, cap);
-			snprintf(hk, sizeof(hk), "%d", t + 1);
-			int tw = (int)strlen(tab_bufs[t]);
-			if (tx_chk + tw >= bw - 2) break;
-			draw_hlp_btn(win, 1, tx_chk, tab_bufs[t], hk, (!filter[0] && t == cur_topic));
-			tab_lbls[tab_cnt++] = tab_bufs[t];
-			tx_chk += tw + 1;
-		}
-		UiButtonRow trow = { tab_lbls, tab_cnt, 1, 2, 1, (!filter[0] ? cur_topic : -1) };
-		/* Row 2: Live filter bar (just like original F1 Help!) */
+		/* Row 1: Live filter bar */
 		wattron(win, g_ui_theme.input_attr);
-		mvwhline(win, 2, 2, ' ', bw - 4);
-		mvwprintw(win, 2, 3, "Filter: %s", flen > 0 ? filter : (is_ru ? "(начните ввод для поиска по всем разделам)" : "(type to search across all topics)"));
+		mvwhline(win, 1, 2, ' ', bw - 4);
+		mvwprintw(win, 1, 3, "Filter: %s", flen > 0 ? filter : (is_ru ? "(начните ввод для поиска по всем разделам)" : "(type to search across all topics)"));
 		wattroff(win, g_ui_theme.input_attr);
 		wattrset(win, g_ui_theme.win_bg);
 
-		int scr_y = 3, scr_max = bh - 3;
+		int scr_y = 2, scr_max = bh - 3;
 		for (int r = top; r < v_total && scr_y < scr_max; r++) {
 			HlpLine *hl = &doc.lines[v_lines[r]];
 			char segs[12][512];
@@ -506,7 +506,7 @@ void ui_help_topic(const char *topic_id) {
 		UiButtonRow brow = { blbls, 4, bh - 2, b_sx, 2, 3 };
 		const char *bhks[4] = { "F2", "F3", "BkSp", "Esc" };
 		for (int b = 0, bx = b_sx; b < 4; b++) {
-			draw_hlp_btn(win, bh - 2, bx, blbls[b], bhks[b], b == 3);
+			draw_hlp_btn(win, bh - 2, bx, blbls[b], bhks[b], b == btn_focus);
 			bx += (int)strlen(blbls[b]) + 2;
 		}
 		wattrset(win, g_ui_theme.win_bg);
@@ -524,11 +524,6 @@ void ui_help_topic(const char *topic_id) {
 		else if (ev.action == ACT_MOUSE_LEFT) {
 			int wy = ev.mouse_y - sy, wx = ev.mouse_x - sx;
 			if (wy < 0 || wy >= bh || wx < 0 || wx >= bw) { free(v_lines); free(v_topics); delwin(win); break; }
-			int thit = ui_btns_hit_test(&trow, wy, wx);
-			if (thit >= 0 && thit < doc.topic_count && thit != cur_topic) {
-				if (hist_len < MAX_HIST) { hist_topic[hist_len] = cur_topic; hist_top[hist_len] = top; hist_len++; }
-				cur_topic = thit; filter[0] = 0; flen = 0; top = 0; act_link_row = -1;
-			}
 			int bhit = ui_btns_hit_test(&brow, wy, wx);
 			if (bhit == 0) { help_toggle_lang(); need_reload = 1; }
 			else if (bhit == 1) { int pk = ui_help_topic_picker(&doc, cur_topic); if (pk >= 0) { cur_topic = pk; filter[0]=0; flen=0; top=0; } }
@@ -537,8 +532,8 @@ void ui_help_topic(const char *topic_id) {
 				if (flen > 0) { filter[0]=0; flen=0; top=0; }
 				else { free(v_lines); free(v_topics); delwin(win); break; }
 			}
-			if (wy >= 3 && wy < bh - 3 && top + wy - 3 < v_total) {
-				HlpLine *hl = &doc.lines[v_lines[top + wy - 3]];
+			if (wy >= 2 && wy < bh - 3 && top + wy - 2 < v_total) {
+				HlpLine *hl = &doc.lines[v_lines[top + wy - 2]];
 				for (int lk = 0; lk < hl->link_count; lk++) {
 					if (wx - 2 >= hl->links[lk].start_col && wx - 2 < hl->links[lk].end_col) {
 						if (hist_len < MAX_HIST) { hist_topic[hist_len] = cur_topic; hist_top[hist_len] = top; hist_len++; }
@@ -592,8 +587,22 @@ void ui_help_topic(const char *topic_id) {
 			} else if (filter[0] && top < v_total) {
 				cur_topic = v_topics[top]; int target_li = v_lines[top]; filter[0] = 0; flen = 0;
 				top = target_li - doc.topics[cur_topic].start_line; if (top < 0) top = 0;
+			} else if (btn_focus == 0) {
+				help_toggle_lang(); need_reload = 1;
+			} else if (btn_focus == 1) {
+				int picked = ui_help_topic_picker(&doc, cur_topic);
+				if (picked >= 0 && picked != cur_topic) {
+					if (hist_len < MAX_HIST) { hist_topic[hist_len] = cur_topic; hist_top[hist_len] = top; hist_len++; }
+					cur_topic = picked; filter[0] = 0; flen = 0; search_mode = 0; top = 0; act_link_row = -1;
+				}
+			} else if (btn_focus == 2) {
+				if (hist_len > 0) { hist_len--; cur_topic = hist_topic[hist_len]; top = hist_top[hist_len]; filter[0] = 0; flen = 0; search_mode = 0; act_link_row = -1; }
+			} else if (btn_focus == 3) {
+				free(v_lines); free(v_topics); delwin(win); break;
 			}
 		}
+		else if (ev.action == ACT_LEFT) { btn_focus = (btn_focus + 3) % 4; }
+		else if (ev.action == ACT_RIGHT) { btn_focus = (btn_focus + 1) % 4; }
 		else if (flen == 0 && ev.action == ACT_CHAR && ev.ch >= L'1' && ev.ch <= L'9') {
 			int idx = (int)(ev.ch - L'1');
 			if (idx < doc.topic_count && idx != cur_topic) {
@@ -628,3 +637,4 @@ void ui_help(void) { ui_help_topic("panels"); }
 void ui_editor_help(void) { ui_help_topic("editor"); }
 void ui_table_help(void) { ui_help_topic("table"); }
 void ui_calc_help(void) { ui_help_topic("calc"); }
+void ui_find_help(void) { ui_help_topic("find"); }

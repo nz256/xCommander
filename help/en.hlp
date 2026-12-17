@@ -111,6 +111,53 @@ make
 | `Ctrl+O` | Toggle full terminal mode / panels (with native mouse wheel scroll & selection) |
 | `F10` / `Ctrl+Q` | Save state & histories and quit |
 
+@topic find | File Search (Alt+F7)
+@source src/find.c
+# File Search (Alt+F7)
+
+Press `Alt+F7` in file panels (or `F1` inside the search dialog) to search files and directories by name masks, text content, and formula expressions.
+
+## Search Dialog Fields
+
+| Field / Option | Description |
+| --- | --- |
+| `File mask(s)` | Wildcard masks separated by `;` or `,` (e.g. `*.c;*.h`, `report_*.pdf`, `*`). |
+| `Containing text` | Searches plain-text files for a substring (skips binary files with NUL bytes). |
+| `Formula filter` | Boolean expression evaluated via [[calc|Calculator Engine]] for each entry. |
+| `Recursive` | Descends into subdirectories (`Space` toggles checkboxes). |
+| `Case sensitive` | Makes `Containing text` matching case-sensitive. |
+| `Skip hidden` | Ignores dotfiles and hidden directories starting with `.`. |
+
+## Formula Filter Variables & Units
+
+| Variable / Suffix | Meaning & Examples |
+| --- | --- |
+| `size` | File size in bytes (`0` for directories). Supports `K`, `M`, `G`, `T` (`size > 10M`). |
+| `age` | Seconds elapsed since modification (`mtime`). Supports `s`, `m`, `h`, `d`, `w` (`age < 7d`). |
+| `dir`, `link` | `1` if entry is a directory or symlink, `0` otherwise (`dir == 0 && link == 0`). |
+| `depth` | Directory nesting depth starting at `0` for the current folder (`depth <= 2`). |
+| `mode`, `uid`, `gid` | POSIX permission bits (`(mode & 0111) != 0` for executables) and numeric owner IDs. |
+| `name`, `ext`, `path` | String variables for filename, extension, and relative path (`ext == "log"`). |
+
+## Formula Examples
+
+    size > 1M && age < 7d
+    ext == "c" || ext == "h"
+    dir == 0 && (mode & 0111) != 0 && size < 500K
+
+## Results Window Actions
+
+| Key / Button | Action |
+| --- | --- |
+| `Enter` / `[ Go to ]` | Jump directly to the selected file in the active panel. |
+| `F3` / `[ View (F3) ]` | Open the selected file in the built-in viewer (at matching line if text was searched). |
+| `F4` / `[ Edit (F4) ]` | Open the selected file in the [[editor|Built-in Editor]] at the matching line. |
+| `Insert` / `[ Insert ]` | Paste the full path of the selected item into the command line. |
+| `[ Panel ]` | Panelize: send all found items into a virtual panel for batch file operations. |
+| `Esc` / `[ Close ]` | Close the search results window. |
+
+See also: [[panels|File Panels]], [[calc|Calculator & Formulas]], [[dialogs|Dialogs & Menus]].
+
 @topic editor | Built-in TUI Editor (F4 / xc -e)
 @source docs/EDITOR.md
 

@@ -343,8 +343,8 @@ static KeyAction parse_csi(const char *seq) {
 		if (p1 == 4 || p1 == 8) { if (mod == 2) return ACT_SHIFT_END; if (mod == 4) return ACT_ALT_SHIFT_END; if (mod == 5) return ACT_CTRL_END; if (mod == 6) return ACT_CTRL_SHIFT_END; return ACT_END; }
 		if (p1 == 2) return (mod == 2) ? ACT_SHIFT_INSERT : ACT_INSERT;
 		if (p1 == 3) return ACT_DELETE;
-		if (p1 == 5) return (mod == 5) ? ACT_CTRL_PGUP : ACT_PGUP;
-		if (p1 == 6) return (mod == 5) ? ACT_CTRL_PGDN : ACT_PGDN;
+		if (p1 == 5) return (mod == 5) ? ACT_CTRL_PGUP : ((mod == 2) ? ACT_SHIFT_PGUP : ACT_PGUP);
+		if (p1 == 6) return (mod == 5) ? ACT_CTRL_PGDN : ((mod == 2) ? ACT_SHIFT_PGDN : ACT_PGDN);
 		if (p1 == 11) return map_fkey(1, mod);
 		if (p1 == 12) return map_fkey(2, mod);
 		if (p1 == 13) return map_fkey(3, mod);

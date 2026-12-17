@@ -8,6 +8,7 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <wchar.h>
 #include <wctype.h>
 #include "xc.h"
@@ -44,6 +45,7 @@ typedef struct {
 	int cur_row;
 	int cur_col;
 	int sel_active;
+	int sel_marked;
 	int sel_anchor_r;
 	int sel_anchor_c;
 	int top_row;
@@ -55,11 +57,18 @@ typedef struct {
 	int search_case_sens;
 	int search_use_regex;
 	char filter_query[128];
+	unsigned char *filter_mask;
+	int filter_mask_cap;
+	int filter_match_count;
+	int filter_dirty;
 	struct {
 		TableRow *rows;
 		int row_count;
 		int cur_row, cur_col;
 		int modified;
+		int is_cell;
+		int cell_r, cell_c;
+		char *cell_val;
 	} undo[128], redo[128];
 	int undo_count, redo_count;
 } TableState;
@@ -101,6 +110,7 @@ static void tbl_free(TableState *ts) {
 	}
 	free(ts->rows);
 	free(ts->col_widths); free(ts->custom_widths);
+	free(ts->filter_mask); ts->filter_mask = NULL; ts->filter_mask_cap = 0; ts->filter_dirty = 1;
 	ts->rows = NULL; ts->col_widths = NULL; ts->custom_widths = NULL;
 	ts->row_count = 0; ts->row_cap = 0; ts->max_cols = 0;
 }
@@ -114,8 +124,8 @@ static void tbl_recalc_widths(TableState *ts) {
 	ts->col_widths = calloc((size_t)ts->max_cols, sizeof(int));
 	if (!ts->col_widths) return;
 	for (int c = 0; c < ts->max_cols; c++) ts->col_widths[c] = 6;
-	int scan = ts->row_count < 2000 ? ts->row_count : 2000;
-	for (int r = 0; r < scan; r++) {
+	for (int r = 0; r < ts->row_count; r++) {
+		if (r >= 2000 && r < ts->row_count - 2000 && (r < ts->cur_row - 500 || r > ts->cur_row + 500)) continue;
 		for (int c = 0; c < ts->rows[r].col_count; c++) {
 			int w = utf8_cols(ts->rows[r].cells[c]) + 2;
 			if (w > 34) w = 34;
@@ -228,7 +238,7 @@ static void tbl_insert_col(TableState *ts, int at_col) {
 			nw[at_col] = 0; ts->custom_widths = nw;
 		}
 	}
-	ts->cur_col = at_col; ts->modified = 1; tbl_recalc_widths(ts);
+	ts->cur_col = at_col; ts->modified = 1; ts->filter_dirty = 1; tbl_recalc_widths(ts);
 }
 
 static void tbl_delete_col(TableState *ts, int del_col) {
@@ -245,7 +255,7 @@ static void tbl_delete_col(TableState *ts, int del_col) {
 		memmove(&ts->custom_widths[del_col], &ts->custom_widths[del_col + 1], (size_t)(ts->max_cols - del_col - 1) * sizeof(int));
 	}
 	if (ts->cur_col >= ts->max_cols - 1 && ts->cur_col > 0) ts->cur_col--;
-	ts->modified = 1; tbl_recalc_widths(ts);
+	ts->modified = 1; ts->filter_dirty = 1; tbl_recalc_widths(ts);
 }
 
 static void tbl_swap_cols(TableState *ts, int c1, int c2) {
@@ -265,13 +275,13 @@ static void tbl_swap_cols(TableState *ts, int c1, int c2) {
 	if (ts->custom_widths) {
 		int tw = ts->custom_widths[c1]; ts->custom_widths[c1] = ts->custom_widths[c2]; ts->custom_widths[c2] = tw;
 	}
-	ts->cur_col = c2; ts->modified = 1; tbl_recalc_widths(ts);
+	ts->cur_col = c2; ts->modified = 1; ts->filter_dirty = 1; tbl_recalc_widths(ts);
 }
 
 static void tbl_load_row_vars_at(const TableState *ts, int row, CalcContext *ctx);
 static void tbl_sel_bounds(const TableState *ts, int *r1, int *c1, int *r2, int *c2);
 
-static int tbl_row_matches_filter(const TableState *ts, int r) {
+static int tbl_row_matches_filter_raw(const TableState *ts, int r) {
 	if (!ts->filter_query[0]) return 1;
 	if (ts->has_header && r == 0) return 1;
 	const char *fq = ts->filter_query;
@@ -327,7 +337,7 @@ static void tbl_init_new_dialog(TableState *ts) {
 			} else ts->rows[r].cells[c] = strdup("");
 		}
 	}
-	ts->modified = 1;
+	ts->modified = 1; ts->filter_dirty = 1;
 	tbl_recalc_widths(ts);
 }
 
@@ -574,6 +584,36 @@ static int tbl_load_file(TableState *ts, const char *filepath, int keep_delim, i
 
 static const char *tbl_get_cell(const TableState *ts, int r, int c);
 
+static void tbl_rebuild_filter_cache(TableState *ts) {
+	if (!ts->filter_query[0]) {
+		ts->filter_match_count = ts->row_count - (ts->has_header ? 1 : 0);
+		ts->filter_dirty = 0;
+		return;
+	}
+	if (ts->filter_mask_cap < ts->row_count) {
+		unsigned char *nm = realloc(ts->filter_mask, (size_t)(ts->row_count > 0 ? ts->row_count : 1));
+		if (!nm) return;
+		ts->filter_mask = nm;
+		ts->filter_mask_cap = ts->row_count;
+	}
+	int cnt = 0;
+	for (int r = 0; r < ts->row_count; r++) {
+		unsigned char m = (unsigned char)tbl_row_matches_filter_raw(ts, r);
+		ts->filter_mask[r] = m;
+		if (m && !(ts->has_header && r == 0)) cnt++;
+	}
+	ts->filter_match_count = cnt;
+	ts->filter_dirty = 0;
+}
+
+static int tbl_row_matches_filter(const TableState *ts, int r) {
+	if (!ts->filter_query[0]) return 1;
+	if (ts->has_header && r == 0) return 1;
+	if (!ts->filter_dirty && ts->filter_mask && r >= 0 && r < ts->filter_mask_cap)
+		return ts->filter_mask[r] ? 1 : 0;
+	return tbl_row_matches_filter_raw(ts, r);
+}
+
 static int tbl_write_csv_box(const TableState *ts, const char *path, int only_filtered, int r1, int c1, int r2, int c2, int force_utf8) {
 	FILE *f = fopen(path, "wb");
 	if (!f) return 0;
@@ -703,7 +743,7 @@ static void tbl_set_cell_raw(TableState *ts, int r, int c, const char *val) {
 	}
 	free(ts->rows[r].cells[c]);
 	ts->rows[r].cells[c] = strdup(val ? val : "");
-	ts->modified = 1;
+	ts->modified = 1; ts->filter_dirty = 1;
 }
 
 static void tbl_set_cell(TableState *ts, int r, int c, const char *val) {
@@ -747,22 +787,36 @@ static TableRow *tbl_clone_rows(const TableRow *src, int count) {
 }
 
 static void tbl_clear_redo(TableState *ts) {
-	for (int i = 0; i < ts->redo_count; i++) tbl_free_rows_only(ts->redo[i].rows, ts->redo[i].row_count);
+	for (int i = 0; i < ts->redo_count; i++) {
+		if (ts->redo[i].is_cell) free(ts->redo[i].cell_val);
+		else tbl_free_rows_only(ts->redo[i].rows, ts->redo[i].row_count);
+	}
 	ts->redo_count = 0;
 }
 
 static void tbl_clear_undo(TableState *ts) {
-	for (int i = 0; i < ts->undo_count; i++) tbl_free_rows_only(ts->undo[i].rows, ts->undo[i].row_count);
+	for (int i = 0; i < ts->undo_count; i++) {
+		if (ts->undo[i].is_cell) free(ts->undo[i].cell_val);
+		else tbl_free_rows_only(ts->undo[i].rows, ts->undo[i].row_count);
+	}
 	ts->undo_count = 0;
 	tbl_clear_redo(ts);
 }
 
+static int tbl_max_undo(int row_count) {
+	if (row_count > 50000) return 8;
+	if (row_count > 5000) return 24;
+	return 128;
+}
+
 static void tbl_push_undo_ex(TableState *ts, int keep_redo) {
 	if (!keep_redo) tbl_clear_redo(ts);
-	if (ts->undo_count == 128) {
-		tbl_free_rows_only(ts->undo[0].rows, ts->undo[0].row_count);
-		memmove(&ts->undo[0], &ts->undo[1], 127 * sizeof(ts->undo[0]));
-		ts->undo_count = 127;
+	int lim = tbl_max_undo(ts->row_count);
+	while (ts->undo_count >= lim && ts->undo_count > 0) {
+		if (ts->undo[0].is_cell) free(ts->undo[0].cell_val);
+		else tbl_free_rows_only(ts->undo[0].rows, ts->undo[0].row_count);
+		if (ts->undo_count > 1) memmove(&ts->undo[0], &ts->undo[1], (size_t)(ts->undo_count - 1) * sizeof(ts->undo[0]));
+		ts->undo_count--;
 	}
 	TableRow *cp = tbl_clone_rows(ts->rows, ts->row_count);
 	if (!cp) return;
@@ -776,15 +830,67 @@ static void tbl_push_undo_ex(TableState *ts, int keep_redo) {
 
 static void tbl_push_undo(TableState *ts) { tbl_push_undo_ex(ts, 0); }
 
+static void tbl_push_undo_cell(TableState *ts, int r, int c) {
+	tbl_clear_redo(ts);
+	while (ts->undo_count >= 128 && ts->undo_count > 0) {
+		if (ts->undo[0].is_cell) free(ts->undo[0].cell_val);
+		else tbl_free_rows_only(ts->undo[0].rows, ts->undo[0].row_count);
+		memmove(&ts->undo[0], &ts->undo[1], (size_t)(ts->undo_count - 1) * sizeof(ts->undo[0]));
+		ts->undo_count--;
+	}
+	memset(&ts->undo[ts->undo_count], 0, sizeof(ts->undo[0]));
+	ts->undo[ts->undo_count].is_cell = 1;
+	ts->undo[ts->undo_count].cell_r = r;
+	ts->undo[ts->undo_count].cell_c = c;
+	ts->undo[ts->undo_count].cell_val = strdup(tbl_get_cell(ts, r, c));
+	ts->undo[ts->undo_count].cur_row = ts->cur_row;
+	ts->undo[ts->undo_count].cur_col = ts->cur_col;
+	ts->undo[ts->undo_count].modified = ts->modified;
+	ts->undo_count++;
+}
+
+static void tbl_set_cell_fast(TableState *ts, int r, int c, const char *val) {
+	int need_full = (c >= ts->max_cols);
+	tbl_set_cell_raw(ts, r, c, val);
+	if (need_full || !ts->col_widths) {
+		tbl_recalc_widths(ts);
+	} else if (!(ts->custom_widths && ts->custom_widths[c] >= 4)) {
+		int nw = utf8_cols(val) + 2;
+		if (nw > 34) nw = 34;
+		if (nw > ts->col_widths[c]) ts->col_widths[c] = nw;
+	}
+}
+
 static int tbl_pop_undo(TableState *ts) {
 	if (ts->undo_count <= 0) return 0;
 	if (ts->redo_count == 128) {
-		tbl_free_rows_only(ts->redo[0].rows, ts->redo[0].row_count);
+		if (ts->redo[0].is_cell) free(ts->redo[0].cell_val);
+		else tbl_free_rows_only(ts->redo[0].rows, ts->redo[0].row_count);
 		memmove(&ts->redo[0], &ts->redo[1], 127 * sizeof(ts->redo[0]));
 		ts->redo_count = 127;
 	}
+	ts->undo_count--;
+	if (ts->undo[ts->undo_count].is_cell) {
+		int cr = ts->undo[ts->undo_count].cell_r, cc = ts->undo[ts->undo_count].cell_c;
+		memset(&ts->redo[ts->redo_count], 0, sizeof(ts->redo[0]));
+		ts->redo[ts->redo_count].is_cell = 1;
+		ts->redo[ts->redo_count].cell_r = cr;
+		ts->redo[ts->redo_count].cell_c = cc;
+		ts->redo[ts->redo_count].cell_val = strdup(tbl_get_cell(ts, cr, cc));
+		ts->redo[ts->redo_count].cur_row = ts->cur_row;
+		ts->redo[ts->redo_count].cur_col = ts->cur_col;
+		ts->redo[ts->redo_count].modified = ts->modified;
+		ts->redo_count++;
+		tbl_set_cell_fast(ts, cr, cc, ts->undo[ts->undo_count].cell_val);
+		free(ts->undo[ts->undo_count].cell_val);
+		ts->cur_row = ts->undo[ts->undo_count].cur_row;
+		ts->cur_col = ts->undo[ts->undo_count].cur_col;
+		ts->modified = ts->undo[ts->undo_count].modified;
+		return 1;
+	}
 	TableRow *rcp = tbl_clone_rows(ts->rows, ts->row_count);
 	if (rcp) {
+		memset(&ts->redo[ts->redo_count], 0, sizeof(ts->redo[0]));
 		ts->redo[ts->redo_count].rows = rcp;
 		ts->redo[ts->redo_count].row_count = ts->row_count;
 		ts->redo[ts->redo_count].cur_row = ts->cur_row;
@@ -792,7 +898,6 @@ static int tbl_pop_undo(TableState *ts) {
 		ts->redo[ts->redo_count].modified = ts->modified;
 		ts->redo_count++;
 	}
-	ts->undo_count--;
 	tbl_free_rows_only(ts->rows, ts->row_count);
 	ts->rows = ts->undo[ts->undo_count].rows;
 	ts->row_count = ts->undo[ts->undo_count].row_count;
@@ -807,8 +912,26 @@ static int tbl_pop_undo(TableState *ts) {
 
 static int tbl_pop_redo(TableState *ts) {
 	if (ts->redo_count <= 0) return 0;
-	tbl_push_undo_ex(ts, 1);
 	ts->redo_count--;
+	if (ts->redo[ts->redo_count].is_cell) {
+		int cr = ts->redo[ts->redo_count].cell_r, cc = ts->redo[ts->redo_count].cell_c;
+		memset(&ts->undo[ts->undo_count], 0, sizeof(ts->undo[0]));
+		ts->undo[ts->undo_count].is_cell = 1;
+		ts->undo[ts->undo_count].cell_r = cr;
+		ts->undo[ts->undo_count].cell_c = cc;
+		ts->undo[ts->undo_count].cell_val = strdup(tbl_get_cell(ts, cr, cc));
+		ts->undo[ts->undo_count].cur_row = ts->cur_row;
+		ts->undo[ts->undo_count].cur_col = ts->cur_col;
+		ts->undo[ts->undo_count].modified = ts->modified;
+		ts->undo_count++;
+		tbl_set_cell_fast(ts, cr, cc, ts->redo[ts->redo_count].cell_val);
+		free(ts->redo[ts->redo_count].cell_val);
+		ts->cur_row = ts->redo[ts->redo_count].cur_row;
+		ts->cur_col = ts->redo[ts->redo_count].cur_col;
+		ts->modified = ts->redo[ts->redo_count].modified;
+		return 1;
+	}
+	tbl_push_undo_ex(ts, 1);
 	tbl_free_rows_only(ts->rows, ts->row_count);
 	ts->rows = ts->redo[ts->redo_count].rows;
 	ts->row_count = ts->redo[ts->redo_count].row_count;
@@ -876,6 +999,12 @@ static void tbl_show_col_stats(const TableState *ts) {
 	ui_show_help_lines("Column Statistics (F12)", lines, lc);
 }
 
+static int tbl_row_num_width(int row_count) {
+	int digits = 4, n = row_count;
+	while (n >= 10000) { digits++; n /= 10; }
+	return digits + 2;
+}
+
 static void tbl_draw(const TableState *ts, int h, int w) {
 	clearok(stdscr, FALSE);
 	bkgd(COLOR_PAIR(1));
@@ -885,13 +1014,13 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	char s_ind[32] = "", f_ind[64] = "";
 	if (ts->sort_col >= 0) snprintf(s_ind, sizeof(s_ind), " [Sort:C%d%s]", ts->sort_col + 1, ts->sort_desc ? "▼" : "▲");
 	if (ts->filter_query[0]) {
-		int mcnt = 0;
-		for (int r = (ts->has_header ? 1 : 0); r < ts->row_count; r++) if (tbl_row_matches_filter(ts, r)) mcnt++;
-		snprintf(f_ind, sizeof(f_ind), " [Filter:%.16s %d/%d]", ts->filter_query, mcnt, ts->row_count - (ts->has_header ? 1 : 0));
+		if (ts->filter_dirty) tbl_rebuild_filter_cache((TableState *)ts);
+		snprintf(f_ind, sizeof(f_ind), " [Filter:%.16s %d/%d]", ts->filter_query, ts->filter_match_count, ts->row_count - (ts->has_header ? 1 : 0));
 	}
-	char rinfo[240];
-	snprintf(rinfo, sizeof(rinfo), " [TABLE]%s%s [%s] [Delim:%s] R:%d/%d C:%d/%d ",
-		f_ind, s_ind, ts->encoding[0] ? ts->encoding : "UTF-8", dname, ts->cur_row + 1, ts->row_count, ts->cur_col + 1, ts->max_cols);
+	char m_ind[32] = "", rinfo[240];
+	if (ts->sel_marked) snprintf(m_ind, sizeof(m_ind), " [MARK R%d:C%d]", ts->sel_anchor_r + 1, ts->sel_anchor_c + 1);
+	snprintf(rinfo, sizeof(rinfo), " [TABLE]%s%s%s [%s] [Delim:%s] R:%d/%d C:%d/%d ",
+		m_ind, f_ind, s_ind, ts->encoding[0] ? ts->encoding : "UTF-8", dname, ts->cur_row + 1, ts->row_count, ts->cur_col + 1, ts->max_cols);
 	int rlen = (int)strlen(rinfo);
 	int rec_w = g_tbl_macros.recording ? 6 : 0;
 	if (w > rlen + rec_w + 4) mvprintw(0, 1, "%s%.*s", ts->modified ? "*" : "", w - rlen - rec_w - 3, bn);
@@ -905,9 +1034,10 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	const char *cur_val = tbl_get_cell(ts, ts->cur_row, ts->cur_col);
 	int cur_cw = (ts->cur_col >= 0 && ts->cur_col < ts->max_cols) ? ts->col_widths[ts->cur_col] : 10;
 	int need_preview = (utf8_cols(cur_val) > cur_cw - 2 || strchr(cur_val, 10) != NULL);
-	int row_num_w = 6, y = 1, max_y = h - (need_preview ? 2 : 1);
+	int row_num_w = tbl_row_num_width(ts->row_count), y = 1, max_y = h - (need_preview ? 2 : 1);
+	int num_digits = row_num_w - 2;
 	if (ts->has_header && ts->row_count > 0 && y < max_y) {
-		attrset(COLOR_PAIR(7) | A_BOLD); mvhline(y, 0, 32, w); mvprintw(y, 0, "  #  ");
+		attrset(COLOR_PAIR(7) | A_BOLD); mvhline(y, 0, 32, w); mvprintw(y, 0, "%*s#", (row_num_w - 2) / 2, "");
 		if (w >= row_num_w) mvaddch(y, row_num_w - 1, ACS_VLINE);
 		int x = row_num_w;
 		for (int c = ts->left_col; c < ts->max_cols && x < w; c++) {
@@ -945,7 +1075,7 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 	for (int r = start_r; r < ts->row_count && y < max_y; r++) {
 		if (!tbl_row_matches_filter(ts, r)) continue;
 		attrset(COLOR_PAIR(1)); mvhline(y, 0, 32, w);
-		attrset(COLOR_PAIR(7)); mvprintw(y, 0, "%4d ", r + 1);
+		attrset(COLOR_PAIR(7)); mvprintw(y, 0, "%*d ", num_digits, r + 1);
 		attrset(COLOR_PAIR(1));
 		if (w >= row_num_w) mvaddch(y, row_num_w - 1, ACS_VLINE);
 		int x = row_num_w;
@@ -987,6 +1117,7 @@ static void tbl_draw(const TableState *ts, int h, int w) {
 			labels[6] = "Replace";
 		} else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift) {
 			labels[1] = "Export";
+			labels[2] = ts->sel_marked ? "Unmark" : "Mark";
 			labels[7] = "Goto";
 		}
 	}
@@ -1365,7 +1496,7 @@ static void tbl_goto_dialog(TableState *ts) {
 	if (tr > ts->row_count) tr = ts->row_count;
 	if (tc < 1) tc = 1;
 	if (tc > ts->max_cols) tc = ts->max_cols;
-	ts->sel_active = 0; ts->cur_row = tr - 1; ts->cur_col = tc - 1;
+	if (!ts->sel_marked) ts->sel_active = 0; ts->cur_row = tr - 1; ts->cur_col = tc - 1;
 	if (ts->filter_query[0] && !tbl_row_matches_filter(ts, ts->cur_row)) {
 		for (int rr = ts->cur_row; rr < ts->row_count; rr++) if (tbl_row_matches_filter(ts, rr)) { ts->cur_row = rr; break; }
 	}
@@ -1452,6 +1583,16 @@ static void tbl_export_menu(TableState *ts) {
 	if (idx >= 0 && idx < 7) tbl_export_smart(ts, exts[idx]);
 }
 
+static void *tbl_bg_cleanup_worker(void *arg) {
+	TableState *heap_ts = (TableState *)arg;
+	if (heap_ts) {
+		tbl_clear_undo(heap_ts);
+		tbl_free(heap_ts);
+		free(heap_ts);
+	}
+	return NULL;
+}
+
 void ui_table_file(const char *filepath) {
 	TableState ts; memset(&ts, 0, sizeof(ts)); ts.has_header = 1; ts.sort_col = -1;
 	int lrc = tbl_load_file(&ts, filepath, 0, 0);
@@ -1472,12 +1613,22 @@ void ui_table_file(const char *filepath) {
 		if (ts.cur_col < 0) ts.cur_col = 0;
 		if (ts.cur_col >= ts.max_cols) ts.cur_col = ts.max_cols - 1;
 		int min_top = ts.has_header ? 1 : 0;
+		if (ts.filter_query[0] && ts.filter_dirty) tbl_rebuild_filter_cache(&ts);
 		if (ts.cur_row >= min_top && ts.cur_row < ts.top_row) ts.top_row = ts.cur_row;
-		if (ts.cur_row >= ts.top_row + vis_rows) ts.top_row = ts.cur_row - vis_rows + 1;
+		if (!ts.filter_query[0]) {
+			if (ts.cur_row >= ts.top_row + vis_rows) ts.top_row = ts.cur_row - vis_rows + 1;
+		} else if (ts.cur_row >= ts.top_row) {
+			int seen = 0;
+			for (int rr = ts.top_row; rr <= ts.cur_row; rr++) if (tbl_row_matches_filter(&ts, rr)) seen++;
+			while (seen > vis_rows && ts.top_row < ts.cur_row) {
+				if (tbl_row_matches_filter(&ts, ts.top_row)) seen--;
+				ts.top_row++;
+			}
+		}
 		if (ts.top_row < min_top) ts.top_row = min_top;
 		if (ts.cur_col < ts.left_col) ts.left_col = ts.cur_col;
 		while (ts.left_col < ts.cur_col) {
-			int used = 6; for (int k = ts.left_col; k <= ts.cur_col; k++) used += ts.col_widths[k];
+			int used = tbl_row_num_width(ts.row_count); for (int k = ts.left_col; k <= ts.cur_col; k++) used += ts.col_widths[k];
 			if (used <= w) break;
 			ts.left_col++;
 		}
@@ -1548,14 +1699,16 @@ void ui_table_file(const char *filepath) {
 				else if (g_mod_shift && !g_mod_ctrl && !g_mod_alt && idx == 10) ev.action = ACT_SHIFT_F11;
 				else if (g_mod_ctrl && !g_mod_alt && !g_mod_shift && idx == 6) ev.action = ACT_CTRL_F7;
 				else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift && idx == 1) ev.action = ACT_ALT_F2;
+				else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift && idx == 2) ev.action = ACT_ALT_F3;
 				else if (g_mod_alt && !g_mod_ctrl && !g_mod_shift && idx == 7) ev.action = ACT_ALT_F8;
 				else ev.action = ACT_NONE;
 			} else if (is_drag || (ev.mouse_y >= 1 && ev.mouse_y < max_data_y)) {
 				int clicked_c = ts.cur_col;
+				int rnw = tbl_row_num_width(ts.row_count);
 				if (is_drag && ev.mouse_x >= w - 1 && ts.cur_col + 1 < ts.max_cols) clicked_c = ts.cur_col + 1;
-				else if (is_drag && ev.mouse_x < 6 && ts.left_col > 0) clicked_c = ts.left_col - 1;
-				else if (ev.mouse_x >= 6) {
-					int cx = 6;
+				else if (is_drag && ev.mouse_x < rnw && ts.left_col > 0) clicked_c = ts.left_col - 1;
+				else if (ev.mouse_x >= rnw) {
+					int cx = rnw;
 					for (int c = ts.left_col; c < ts.max_cols && cx < w; c++) {
 						int cw = ts.col_widths[c];
 						if (ev.mouse_x >= cx && ev.mouse_x < cx + cw) { clicked_c = c; break; }
@@ -1563,10 +1716,10 @@ void ui_table_file(const char *filepath) {
 					}
 				}
 				if (!is_drag && ts.has_header && ev.mouse_y == 1) {
-					if (ev.mouse_x >= 6 && ext_mod) {
+					if (ev.mouse_x >= rnw && ext_mod) {
 						if (!ts.sel_active) { ts.sel_anchor_r = 1; ts.sel_anchor_c = clicked_c; }
 						ts.sel_active = 1; ts.cur_row = ts.row_count - 1; ts.cur_col = clicked_c; ev.action = ACT_NONE;
-					} else if (ev.mouse_x >= 6) {
+					} else if (ev.mouse_x >= rnw) {
 						ts.sel_active = 0; ts.cur_col = clicked_c; ev.action = ACT_F6;
 					} else {
 						ts.sel_active = 0; ts.cur_row = 0; ts.cur_col = 0; ev.action = ACT_NONE;
@@ -1615,7 +1768,7 @@ void ui_table_file(const char *filepath) {
 		else if (ev.action == ACT_F2) tbl_save_file(&ts);
 		else if (ev.action == ACT_SHIFT_F2) tbl_export_smart(&ts, NULL);
 		else if (ev.action == ACT_ALT_F2) tbl_export_menu(&ts); else if (ev.action == ACT_CTRL_F) {
-			if (ui_input_hist("Filter Rows (Ctrl+F)", "Substring or =formula (e.g. =c3 > 4.5, empty = show all):", ts.filter_query, sizeof(ts.filter_query), "tbl_filter")) {
+			ts.filter_dirty = 1; if (ui_input_hist("Filter Rows (Ctrl+F)", "Substring or =formula (e.g. =c3 > 4.5, empty = show all):", ts.filter_query, sizeof(ts.filter_query), "tbl_filter")) {
 				int min_r = ts.has_header ? 1 : 0;
 				const char *fq = ts.filter_query; while (*fq == ' ' || *fq == '\t') fq++;
 				if (*fq == '=' && min_r < ts.row_count) {
@@ -1644,7 +1797,7 @@ void ui_table_file(const char *filepath) {
 				g_tbl_sort_desc = (ts.sort_col == ts.cur_col) ? 1 : 0;
 				ts.sort_col = ts.cur_col; ts.sort_desc = g_tbl_sort_desc;
 			}
-			int off = ts.has_header ? 1 : 0; qsort(ts.rows + off, (size_t)(ts.row_count - off), sizeof(TableRow), tbl_row_cmp); ts.modified = 1;
+			int off = ts.has_header ? 1 : 0; qsort(ts.rows + off, (size_t)(ts.row_count - off), sizeof(TableRow), tbl_row_cmp); ts.modified = 1; ts.filter_dirty = 1;
 		} else if (ev.action == ACT_ALT_F8 || ev.action == ACT_CTRL_G) {
 			tbl_goto_dialog(&ts);
 		} else if (ev.action == ACT_CTRL_F7) {
@@ -1661,16 +1814,33 @@ void ui_table_file(const char *filepath) {
 				if (!found_s) ui_message("Search", "Text not found");
 			}
 		} else if (ev.action == ACT_F8 && ts.row_count > 1) {
-			tbl_push_undo(&ts);
-			for (int k = 0; k < ts.rows[ts.cur_row].col_count; k++) free(ts.rows[ts.cur_row].cells[k]);
-			free(ts.rows[ts.cur_row].cells);
-			memmove(&ts.rows[ts.cur_row], &ts.rows[ts.cur_row + 1], (size_t)(ts.row_count - ts.cur_row - 1) * sizeof(TableRow));
-			ts.row_count--; ts.modified = 1; tbl_recalc_widths(&ts);
+			int r1 = ts.cur_row, c1 = ts.cur_col, r2 = ts.cur_row, c2 = ts.cur_col;
+			if (ts.sel_active) tbl_sel_bounds(&ts, &r1, &c1, &r2, &c2);
+			int del_cnt = r2 - r1 + 1;
+			if (del_cnt >= ts.row_count) {
+				del_cnt = ts.row_count - 1;
+				r2 = r1 + del_cnt - 1;
+			}
+			if (del_cnt > 0) {
+				tbl_push_undo(&ts);
+				for (int r = r1; r <= r2; r++) {
+					for (int k = 0; k < ts.rows[r].col_count; k++) free(ts.rows[r].cells[k]);
+					free(ts.rows[r].cells);
+				}
+				if (r2 + 1 < ts.row_count) {
+					memmove(&ts.rows[r1], &ts.rows[r2 + 1], (size_t)(ts.row_count - r2 - 1) * sizeof(TableRow));
+				}
+				ts.row_count -= del_cnt;
+				ts.cur_row = (r1 < ts.row_count) ? r1 : (ts.row_count - 1);
+				ts.sel_active = 0; ts.sel_marked = 0;
+				ts.modified = 1; ts.filter_dirty = 1;
+				tbl_recalc_widths(&ts);
+			}
 		} else if (ev.action == ACT_F9) {
 			char pe[32] = "";
 			if (encoding_ui_select(ts.encoding, pe, sizeof(pe))) {
 				snprintf(ts.encoding, sizeof(ts.encoding), "%s", pe);
-				if (!ts.modified) tbl_load_file(&ts, ts.filepath, 1, 1); else ts.modified = 1;
+				if (!ts.modified) tbl_load_file(&ts, ts.filepath, 1, 1); else ts.modified = 1; ts.filter_dirty = 1;
 			}
 		} else if (ev.action == ACT_SHIFT_F11) {
 			tbl_push_undo(&ts);
@@ -1725,7 +1895,7 @@ void ui_table_file(const char *filepath) {
 			for (int k = 0; k < cc; k++) {
 				ts.rows[ins].cells[k] = strdup(ts.rows[src].cells[k] ? ts.rows[src].cells[k] : "");
 			}
-			ts.row_count++; ts.cur_row = ins; ts.modified = 1;
+			ts.row_count++; ts.cur_row = ins; ts.modified = 1; ts.filter_dirty = 1;
 		} else if (ev.action == ACT_MOVE_LINES_UP) {
 			int min_r = ts.has_header ? 1 : 0, r1, c1, r2, c2;
 			tbl_sel_bounds(&ts, &r1, &c1, &r2, &c2);
@@ -1734,7 +1904,7 @@ void ui_table_file(const char *filepath) {
 				TableRow tmp = ts.rows[r1 - 1];
 				memmove(&ts.rows[r1 - 1], &ts.rows[r1], (size_t)(r2 - r1 + 1) * sizeof(TableRow));
 				ts.rows[r2] = tmp;
-				ts.cur_row--; if (ts.sel_active) ts.sel_anchor_r--; ts.modified = 1;
+				ts.cur_row--; if (ts.sel_active) ts.sel_anchor_r--; ts.modified = 1; ts.filter_dirty = 1;
 			}
 		} else if (ev.action == ACT_MOVE_LINES_DOWN) {
 			int min_r = ts.has_header ? 1 : 0, r1, c1, r2, c2;
@@ -1744,7 +1914,7 @@ void ui_table_file(const char *filepath) {
 				TableRow tmp = ts.rows[r2 + 1];
 				memmove(&ts.rows[r1 + 1], &ts.rows[r1], (size_t)(r2 - r1 + 1) * sizeof(TableRow));
 				ts.rows[r1] = tmp;
-				ts.cur_row++; if (ts.sel_active) ts.sel_anchor_r++; ts.modified = 1;
+				ts.cur_row++; if (ts.sel_active) ts.sel_anchor_r++; ts.modified = 1; ts.filter_dirty = 1;
 			}
 		} else if (ev.action == ACT_INSERT || ev.action == ACT_F11) {
 			tbl_push_undo(&ts);
@@ -1754,7 +1924,7 @@ void ui_table_file(const char *filepath) {
 			ts.rows[ins].col_count = ts.max_cols;
 			ts.rows[ins].orig_idx = ts.row_count; ts.rows[ins].cells = calloc((size_t)ts.max_cols, sizeof(char *));
 			for (int k = 0; k < ts.max_cols; k++) ts.rows[ins].cells[k] = strdup("");
-			ts.row_count++; ts.cur_row = ins; ts.modified = 1;
+			ts.row_count++; ts.cur_row = ins; ts.modified = 1; ts.filter_dirty = 1;
 		} else if (ev.action == ACT_CTRL_ALT_C) {
 			CalcContext *ctx = calc_global_ctx();
 			tbl_load_row_vars(&ts, ctx);
@@ -1762,8 +1932,8 @@ void ui_table_file(const char *filepath) {
 			snprintf(hint, sizeof(hint), "Table [R%d:C%d]: c0=row(#), c1..c%d, ans | Ctrl+J: Write", ts.cur_row + 1, ts.cur_col + 1, ctx->col_count);
 			g_macro_in_modal = 1; int cok = ui_calc_dialog(tbl_get_cell(&ts, ts.cur_row, ts.cur_col), hint, out, sizeof(out)); g_macro_in_modal = 0;
 			if (cok && out[0]) {
-				tbl_push_undo(&ts);
-				tbl_set_cell(&ts, ts.cur_row, ts.cur_col, out);
+				tbl_push_undo_cell(&ts, ts.cur_row, ts.cur_col);
+				tbl_set_cell_fast(&ts, ts.cur_row, ts.cur_col, out);
 			}
 		} else if (ev.action == ACT_CTRL_D) {
 			tbl_fill_series(&ts);
@@ -1811,9 +1981,19 @@ void ui_table_file(const char *filepath) {
 			char ebuf[2048], tbuf[64]; snprintf(ebuf, sizeof(ebuf), "%s", tbl_get_cell(&ts, ts.cur_row, ts.cur_col));
 			snprintf(tbuf, sizeof(tbuf), "Edit Cell [R%d:C%d]", ts.cur_row + 1, ts.cur_col + 1);
 			g_macro_in_modal = 1; int eok = ui_input_hist(tbuf, "Cell value:", ebuf, sizeof(ebuf), "tbl_cell"); g_macro_in_modal = 0;
-			if (eok) { tbl_push_undo(&ts); tbl_set_cell(&ts, ts.cur_row, ts.cur_col, ebuf); }
+			if (eok) { tbl_push_undo_cell(&ts, ts.cur_row, ts.cur_col); tbl_set_cell_fast(&ts, ts.cur_row, ts.cur_col, ebuf); }
+		} else if (ev.action == ACT_ALT_F3) {
+			if (!ts.sel_marked) {
+				ts.sel_marked = 1; ts.sel_active = 1;
+				ts.sel_anchor_r = ts.cur_row; ts.sel_anchor_c = ts.cur_col;
+				ui_set_status_toast("Mark set (move or Alt+F8 to extend, Alt+F3 to unmark)", 3, 12);
+			} else {
+				ts.sel_marked = 0; ts.sel_active = 0;
+				ui_set_status_toast("Mark cleared", 2, 12);
+			}
 		} else if (ev.action == ACT_SHIFT_UP || ev.action == ACT_SHIFT_DOWN || ev.action == ACT_SHIFT_LEFT || ev.action == ACT_SHIFT_RIGHT ||
-		           ev.action == ACT_SHIFT_HOME || ev.action == ACT_SHIFT_END || ev.action == ACT_CTRL_SHIFT_HOME || ev.action == ACT_CTRL_SHIFT_END) {
+		           ev.action == ACT_SHIFT_HOME || ev.action == ACT_SHIFT_END || ev.action == ACT_CTRL_SHIFT_HOME || ev.action == ACT_CTRL_SHIFT_END || ev.action == ACT_SHIFT_PGUP || ev.action == ACT_SHIFT_PGDN) {
+			ts.sel_marked = 0;
 			if (!ts.sel_active) { ts.sel_active = 1; ts.sel_anchor_r = ts.cur_row; ts.sel_anchor_c = ts.cur_col; }
 			if (ev.action == ACT_SHIFT_UP) {
 				if (!ts.filter_query[0]) ts.cur_row--;
@@ -1827,25 +2007,40 @@ void ui_table_file(const char *filepath) {
 			else if (ev.action == ACT_SHIFT_END) ts.cur_col = ts.max_cols - 1;
 			else if (ev.action == ACT_CTRL_SHIFT_HOME) { ts.cur_row = (ts.has_header && ts.cur_row > 0) ? 1 : 0; ts.cur_col = 0; }
 			else if (ev.action == ACT_CTRL_SHIFT_END) { ts.cur_row = ts.row_count - 1; ts.cur_col = ts.max_cols - 1; }
+			else if (ev.action == ACT_SHIFT_PGUP) ts.cur_row -= vis_rows;
+			else if (ev.action == ACT_SHIFT_PGDN) ts.cur_row += vis_rows;
 		} else if (ev.action == ACT_UP || ev.action == ACT_MOUSE_WHEEL_UP) {
-			ts.sel_active = 0;
+			if (!ts.sel_marked) ts.sel_active = 0;
 			if (!ts.filter_query[0]) ts.cur_row--;
 			else { for (int rr = ts.cur_row - 1; rr >= 0; rr--) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; break; } }
 		} else if (ev.action == ACT_DOWN || ev.action == ACT_MOUSE_WHEEL_DOWN) {
-			ts.sel_active = 0;
+			if (!ts.sel_marked) ts.sel_active = 0;
 			if (!ts.filter_query[0]) ts.cur_row++;
 			else { for (int rr = ts.cur_row + 1; rr < ts.row_count; rr++) if (tbl_row_matches_filter(&ts, rr)) { ts.cur_row = rr; break; } }
 		}
-		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) { ts.sel_active = 0; ts.cur_col--; }
-		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) { ts.sel_active = 0; ts.cur_col++; }
-		else if (ev.action == ACT_HOME) { ts.sel_active = 0; ts.cur_col = 0; }
-		else if (ev.action == ACT_END) { ts.sel_active = 0; ts.cur_col = ts.max_cols - 1; }
-		else if (ev.action == ACT_CTRL_HOME) { ts.sel_active = 0; ts.cur_row = 0; ts.cur_col = 0; }
-		else if (ev.action == ACT_CTRL_END) { ts.sel_active = 0; ts.cur_row = ts.row_count - 1; }
-		else if (ev.action == ACT_PGUP) { ts.sel_active = 0; ts.cur_row -= vis_rows; }
-		else if (ev.action == ACT_PGDN) { ts.sel_active = 0; ts.cur_row += vis_rows; }
+		else if (ev.action == ACT_LEFT || ev.action == ACT_SHIFT_TAB) { if (!ts.sel_marked) ts.sel_active = 0; ts.cur_col--; }
+		else if (ev.action == ACT_RIGHT || ev.action == ACT_TAB) { if (!ts.sel_marked) ts.sel_active = 0; ts.cur_col++; }
+		else if (ev.action == ACT_HOME) { if (!ts.sel_marked) ts.sel_active = 0; ts.cur_col = 0; }
+		else if (ev.action == ACT_END) { if (!ts.sel_marked) ts.sel_active = 0; ts.cur_col = ts.max_cols - 1; }
+		else if (ev.action == ACT_CTRL_HOME) { if (!ts.sel_marked) ts.sel_active = 0; ts.cur_row = 0; ts.cur_col = 0; }
+		else if (ev.action == ACT_CTRL_END) { if (!ts.sel_marked) ts.sel_active = 0; ts.cur_row = ts.row_count - 1; }
+		else if (ev.action == ACT_PGUP) { if (!ts.sel_marked) ts.sel_active = 0; ts.cur_row -= vis_rows; }
+		else if (ev.action == ACT_PGDN) { if (!ts.sel_marked) ts.sel_active = 0; ts.cur_row += vis_rows; }
 	}
 	char fp_copy[MAX_PATH * 2]; snprintf(fp_copy, sizeof(fp_copy), "%s", ts.filepath);
-	tbl_clear_undo(&ts); tbl_free(&ts); clearok(stdscr, TRUE); touchwin(stdscr);
+	TableState *heap_ts = malloc(sizeof(TableState));
+	if (heap_ts) {
+		*heap_ts = ts;
+		memset(&ts, 0, sizeof(ts));
+		pthread_t tid;
+		if (pthread_create(&tid, NULL, tbl_bg_cleanup_worker, heap_ts) == 0) {
+			pthread_detach(tid);
+		} else {
+			tbl_clear_undo(heap_ts); tbl_free(heap_ts); free(heap_ts);
+		}
+	} else {
+		tbl_clear_undo(&ts); tbl_free(&ts);
+	}
+	clearok(stdscr, TRUE); touchwin(stdscr);
 	if (open_text_ed) ui_edit_file(fp_copy);
 }
