@@ -1415,20 +1415,38 @@ static void tbl_clipboard_menu(TableState *ts) {
 	else if (picked[0] == '6') { tbl_clear_range(ts, r1, c1, r2, c2); ts->sel_active = 0; }
 }
 
+extern void (*g_ui_bg_redraw)(void);
+static TableState *g_active_ts = NULL;
+static void tbl_bg_redraw(void) {
+	if (!g_active_ts) return;
+	int h, w; getmaxyx(stdscr, h, w);
+	tbl_draw(g_active_ts, h, w);
+}
+
 static void tbl_find_and_replace(TableState *ts) {
-	if (!ui_replace_dialog(ts->search_query, sizeof(ts->search_query), ts->replace_query, sizeof(ts->replace_query), &ts->search_case_sens, &ts->search_use_regex)) return;
+	g_active_ts = ts; g_ui_bg_redraw = tbl_bg_redraw;
+	int ok_rep = ui_replace_dialog(ts->search_query, sizeof(ts->search_query), ts->replace_query, sizeof(ts->replace_query), &ts->search_case_sens, &ts->search_use_regex);
+	g_ui_bg_redraw = NULL;
+	if (!ok_rep) return;
 	if (!ts->search_query[0]) return;
 	int r1 = ts->has_header ? 1 : 0, c1 = 0, r2 = ts->row_count - 1, c2 = ts->max_cols - 1;
 	if (ts->sel_active) tbl_sel_bounds(ts, &r1, &c1, &r2, &c2);
 	int rall = 0, pushed = 0, rep_cells = 0, rep_matches = 0;
+	long total_rows = (long)(r2 - r1 + 1);
+	long total_cells = total_rows * (long)(c2 - c1 + 1);
+	UiProgress prog; int use_prog = 0;
 	char out[4096], err[128] = "";
 	for (int r = r1; r <= r2 && r < ts->row_count; r++) {
+		if (use_prog && (((r - r1) & 63) == 0)) {
+			prog.done_files = r - r1;
+			if (progress_update(&prog, ts->search_query, NULL, 0, 0, 0)) goto done;
+		}
 		if (r1 != r2 && !tbl_row_matches_filter(ts, r)) continue;
 		for (int c = c1; c <= c2 && c < ts->max_cols; c++) {
 			const char *cur = tbl_get_cell(ts, r, c);
 			int mcnt = 0;
 			int rc = ed_regex_replace_utf8(cur, ts->search_query, ts->replace_query, ts->search_case_sens, ts->search_use_regex, out, sizeof(out), &mcnt, err, sizeof(err));
-			if (rc < 0) { ui_message("RegExp Error", err); return; }
+			if (rc < 0) { if (use_prog) progress_close(&prog); ui_message("RegExp Error", err); return; }
 			if (rc == 0) continue;
 			if (!rall) {
 				ts->cur_row = r; ts->cur_col = c;
@@ -1443,14 +1461,24 @@ static void tbl_find_and_replace(TableState *ts) {
 				int act = ui_replace_prompt(ts->search_query, out, 4);
 				if (act == 0) goto done;
 				if (act == 3) continue;
-				if (act == 2) rall = 1;
+				if (act == 2) {
+					rall = 1;
+					if (total_cells > 2000) {
+						tbl_draw(ts, h, w); wnoutrefresh(stdscr);
+						use_prog = 1;
+						progress_open(&prog, "Replacing All (Esc=Cancel)", 0);
+						prog.total_files = total_rows;
+					}
+				}
 			}
 			if (!pushed) { tbl_push_undo(ts); pushed = 1; }
-			tbl_set_cell(ts, r, c, out);
+			tbl_set_cell_raw(ts, r, c, out);
 			rep_cells++; rep_matches += mcnt;
 		}
 	}
 done:
+	if (use_prog) progress_close(&prog);
+	if (rep_cells > 0) tbl_recalc_widths(ts);
 	if (rep_matches > 0) {
 		char toast[80];
 		snprintf(toast, sizeof(toast), "Replaced %d match(es) in %d cell(s)", rep_matches, rep_cells);
@@ -1496,7 +1524,8 @@ static void tbl_goto_dialog(TableState *ts) {
 	if (tr > ts->row_count) tr = ts->row_count;
 	if (tc < 1) tc = 1;
 	if (tc > ts->max_cols) tc = ts->max_cols;
-	if (!ts->sel_marked) ts->sel_active = 0; ts->cur_row = tr - 1; ts->cur_col = tc - 1;
+	if (!ts->sel_marked) ts->sel_active = 0;
+	ts->cur_row = tr - 1; ts->cur_col = tc - 1;
 	if (ts->filter_query[0] && !tbl_row_matches_filter(ts, ts->cur_row)) {
 		for (int rr = ts->cur_row; rr < ts->row_count; rr++) if (tbl_row_matches_filter(ts, rr)) { ts->cur_row = rr; break; }
 	}
@@ -1803,13 +1832,18 @@ void ui_table_file(const char *filepath) {
 		} else if (ev.action == ACT_CTRL_F7) {
 			tbl_find_and_replace(&ts);
 		} else if (ev.action == ACT_F7 || (ev.action == ACT_SHIFT_F7 && ts.search_query[0])) {
-			int ok_s = (ev.action == ACT_SHIFT_F7) ? 1 : (ui_input_hist("Search Table (F7)", "Text to find in cells:", ts.search_query, sizeof(ts.search_query), "tbl_search") && ts.search_query[0]);
+			g_active_ts = &ts; g_ui_bg_redraw = tbl_bg_redraw;
+			int ok_s = (ev.action == ACT_SHIFT_F7) ? 1 : (ui_search_dialog(ts.search_query, sizeof(ts.search_query), &ts.search_case_sens, &ts.search_use_regex) && ts.search_query[0]);
+			g_ui_bg_redraw = NULL;
 			if (ok_s) {
-				int found_s = 0;
+				int found_s = 0; char dummy[4096], err[128] = "";
 				for (int step = 1; step <= ts.row_count * ts.max_cols; step++) {
 					int lin = (ts.cur_row * ts.max_cols + ts.cur_col + step) % (ts.row_count * ts.max_cols);
 					int rr = lin / ts.max_cols, cc = lin % ts.max_cols;
-					if (strcasestr(tbl_get_cell(&ts, rr, cc), ts.search_query)) { ts.cur_row = rr; ts.cur_col = cc; found_s = 1; break; }
+					const char *cv = tbl_get_cell(&ts, rr, cc);
+					int rc = ed_regex_replace_utf8(cv, ts.search_query, "", ts.search_case_sens, ts.search_use_regex, dummy, sizeof(dummy), NULL, err, sizeof(err));
+					if (rc < 0) { ui_message("RegExp Error", err); found_s = 1; break; }
+					if (rc > 0) { ts.cur_row = rr; ts.cur_col = cc; found_s = 1; break; }
 				}
 				if (!found_s) ui_message("Search", "Text not found");
 			}

@@ -12,7 +12,7 @@
 | `src/calc.c` | 650 |  |
 | `src/calc_str.c` | 235 |  |
 | `src/cmdline.c` | 250 |  |
-| `src/editor.c` | 3300 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
+| `src/editor.c` | 3305 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
 | `src/encoding.c` | 224 |  |
 | `src/exec.c` | 1867 | File operations (copy/move/delete/link/chmod/chown), archive browsing, `sudo` privilege helper |
 | `src/find.c` | 498 | File & content search (`Alt+F7`), virtual Temp Panel integration |
@@ -27,8 +27,8 @@
 | `src/plugins.c` | 319 |  |
 | `src/progress.c` | 166 | Live two-bar progress dialogs with speed (`MB/s`), `ETA`, and `Esc` cancel |
 | `src/sudo_helper.c` | 178 | Privileged background helper for root file operations and editor saving |
-| `src/table_view.c` | 2046 |  |
-| `src/ui.c` | 5394 | Panels rendering (`draw_panel`), themes & colors, dialogs (`:dialog`), help screens, plugins menu (`F11`) |
+| `src/table_view.c` | 2080 |  |
+| `src/ui.c` | 5398 | Panels rendering (`draw_panel`), themes & colors, dialogs (`:dialog`), help screens, plugins menu (`F11`) |
 | `src/viewer.c` | 916 | Built-in file viewer (`F3`), text/hex modes, Kitty graphics image preview, `F6` switch to editor |
 | `src/widgets.c` | 321 | Reusable TUI widgets (`UiTextField`, `UiButtonRow`, `UiList`, theme struct) |
 
@@ -120,7 +120,7 @@
 - **Public:** `cmdline_init` (:24), `cmdline_clear` (:28), `cmdline_set_text` (:39), `cmdline_get_utf8` (:52), `cmdline_insert_wstr` (:81), `cmdline_insert_path` (:94), `cmdline_insert_filename` (:111), `cmdline_copy` (:131), `cmdline_cut` (:160), `cmdline_paste` (:167), `cmdline_handle_edit_key` (:196)
 
 ### `src/editor.c`
-- **Public:** `ui_edit_file` (:2372), `ui_edit_file_at` (:2376), `ed_sock_handle_cmd` (:2458), `ui_edit_file_switch` (:2588), `ui_edit_file_ex` (:3246), `ed_regex_replace_utf8` (:3262)
+- **Public:** `ui_edit_file` (:2372), `ui_edit_file_at` (:2376), `ed_sock_handle_cmd` (:2458), `ui_edit_file_switch` (:2591), `ui_edit_file_ex` (:3251), `ed_regex_replace_utf8` (:3267)
 - **Key internal:** `ed_macro_play_step` (:626), `ed_macro_rec_step` (:636), `ed_macros_get_path` (:644), `ed_macros_save` (:655), `ed_macros_load` (:672), `ed_macro_is_recordable` (:710), `ed_macro_prompt_key` (:717), `ed_macro_key_name` (:761), `ed_macro_preview` (:778), `ed_macro_manager` (:840), `ed_draw_bars` (:967), `ed_draw` (:1218), `ed_b64_encode` (:2388), `ed_b64_val` (:2404), `ed_b64_decode` (:2413)
 
 ### `src/encoding.c`
@@ -176,11 +176,11 @@
 - **Public:** `sudo_clear_cache` (:17), `sudo_run_argv` (:102), `sudo_write_from_temp` (:125), `sudo_list_dir` (:142), `sudo_get_password` (:157)
 
 ### `src/table_view.c`
-- **Public:** `ui_table_file` (:1596)
-- **Key internal:** `tbl_init_new_dialog` (:302), `tbl_draw` (:1008), `tbl_goto_dialog` (:1463)
+- **Public:** `ui_table_file` (:1625)
+- **Key internal:** `tbl_init_new_dialog` (:302), `tbl_draw` (:1008), `tbl_bg_redraw` (:1420), `tbl_goto_dialog` (:1491)
 
 ### `src/ui.c`
-- **Public:** `ui_toggle_auto_colorize` (:57), `draw_win_box` (:112), `mvwprint_utf8` (:129), `ui_apply_bg_color` (:285), `draw_fkey_bar` (:331), `draw_panel` (:452), `cmd_suggest_reset` (:682), `ui_set_status_toast` (:770), `ui_clear_expired_toast` (:781), `ui_draw_status_toast` (:786), `draw_screen` (:818), `ui_confirm` (:876), `ui_message` (:930), `ui_dialog_box_overlay` (:970), `ui_dialog_box` (:977), `ui_dialog_show` (:981), `ui_dialog_image` (:1166), `ui_dialog_buttons` (:1302), `ui_dialog_menu` (:1424), `ui_dialog_menu_at` (:1428), `ui_dialog_input` (:1580), `ui_dialog_run_form` (:1875), `ui_try_builtin_dialog_cmd` (:2205), `ui_input` (:2468), `ui_input_hist` (:2472), `ui_input_narrow` (:2476), `ui_input_path` (:2762), `ui_input_newfile` (:2766), `ui_show_help_lines` (:2770), `ui_try_file_assoc` (:3153), `ui_file_assoc_menu` (:3212), `ui_user_menu` (:3240), `ui_multiline_paste` (:3428), `ui_drive_menu` (:3583), `ui_search_dialog` (:4068), `ui_replace_dialog` (:4141), `ui_overwrite_prompt` (:4222), `ui_replace_prompt` (:4287), `ml_history_add` (:4350), `ui_cmd_history` (:4418), `ui_dir_history` (:4590), `ui_file_history` (:4752), `ui_multiline_history` (:4933), `ui_confirm_cancel` (:5117), `print_term_prompt_ex` (:5310)
+- **Public:** `ui_toggle_auto_colorize` (:57), `draw_win_box` (:112), `mvwprint_utf8` (:129), `ui_apply_bg_color` (:285), `draw_fkey_bar` (:331), `draw_panel` (:452), `cmd_suggest_reset` (:682), `ui_set_status_toast` (:770), `ui_clear_expired_toast` (:781), `ui_draw_status_toast` (:786), `draw_screen` (:818), `ui_confirm` (:876), `ui_message` (:930), `ui_dialog_box_overlay` (:970), `ui_dialog_box` (:977), `ui_dialog_show` (:981), `ui_dialog_image` (:1166), `ui_dialog_buttons` (:1302), `ui_dialog_menu` (:1424), `ui_dialog_menu_at` (:1428), `ui_dialog_input` (:1580), `ui_dialog_run_form` (:1875), `ui_try_builtin_dialog_cmd` (:2205), `ui_input` (:2468), `ui_input_hist` (:2472), `ui_input_narrow` (:2476), `ui_input_path` (:2762), `ui_input_newfile` (:2766), `ui_show_help_lines` (:2770), `ui_try_file_assoc` (:3153), `ui_file_assoc_menu` (:3212), `ui_user_menu` (:3240), `ui_multiline_paste` (:3428), `ui_drive_menu` (:3583), `ui_search_dialog` (:4070), `ui_replace_dialog` (:4144), `ui_overwrite_prompt` (:4226), `ui_replace_prompt` (:4291), `ml_history_add` (:4354), `ui_cmd_history` (:4422), `ui_dir_history` (:4594), `ui_file_history` (:4756), `ui_multiline_history` (:4937), `ui_confirm_cancel` (:5121), `print_term_prompt_ex` (:5314)
 - **Key internal:** `get_color_state_path` (:30), `ui_load_color_state` (:47), `auto_ext_color_attr` (:68), `ui_draw_cmd_suggest` (:689), `ui_exec_single_dialog` (:2097)
 
 ### `src/viewer.c`

@@ -2585,6 +2585,9 @@ int ed_sock_handle_cmd(const char *cmd, char *resp, size_t resp_sz) {
 	snprintf(resp, resp_sz, v2 ? "ERR UNKNOWN_CMD Unknown editor command\n" : "UNKNOWN_ED_CMD\n");
 	return 1;
 }
+extern void (*g_ui_bg_redraw)(void);
+static void ed_bg_redraw(void) { if (g_active_ed) { int sy = 1, sx = 0; ed_draw(g_active_ed, &sy, &sx); } }
+
 int ui_edit_file_switch(const char *filepath, int start_line, int start_col, char *out_path, size_t out_path_sz, int *out_line, int *out_col) {
 	int switch_to_view = 0;
 	ed_macros_load();
@@ -2925,6 +2928,7 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 			}
 		} else if (ev.action == ACT_CTRL_F7) {
 			curs_set(0);
+			g_active_ed = &ed; g_ui_bg_redraw = ed_bg_redraw;
 			if (ui_replace_dialog(ed.search_query, sizeof(ed.search_query), ed.replace_query, sizeof(ed.replace_query), &ed.search_case_sens, &ed.search_use_regex)) {
 				int cnt = ed_interactive_replace(&ed);
 				(void)ed_replace_all;
@@ -2996,6 +3000,7 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 			ed_paste_clipboard(&ed);
 		} else if (ev.action == ACT_F7) {
 			curs_set(0);
+			g_active_ed = &ed; g_ui_bg_redraw = ed_bg_redraw;
 			if (ui_search_dialog(ed.search_query, sizeof(ed.search_query), &ed.search_case_sens, &ed.search_use_regex)) {
 				int fr = ed_find(&ed, ed.cur_y, ed.cur_x);
 				if (fr == 0) fr = ed_find(&ed, 0, 0);

@@ -4065,6 +4065,8 @@ void ui_drive_menu(Panel *target_panel, int is_right) {
 	}
 }
 
+void (*g_ui_bg_redraw)(void) = NULL;
+
 int ui_search_dialog(char *search_buf, int s_max, int *case_sens, int *use_regex) {
 	int h, w; getmaxyx(stdscr, h, w);
 	int bw = (w - 10 > 70) ? 70 : ((w - 10 < 44) ? 44 : w - 10), bh = 8;
@@ -4118,6 +4120,7 @@ int ui_search_dialog(char *search_buf, int s_max, int *case_sens, int *use_regex
 			else if (hit == 1) break;
 			else continue;
 		}
+		if (ev.action == ACT_F1) { ui_find_help(); if (g_ui_bg_redraw) g_ui_bg_redraw(); else draw_screen(); wnoutrefresh(stdscr); touchwin(win); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F10) break;
 		if (ev.action == ACT_TAB) { foc = (foc + 1) % 5; continue; }
 		if (ev.action == ACT_SHIFT_TAB) { foc = (foc + 4) % 5; continue; }
@@ -4135,7 +4138,7 @@ int ui_search_dialog(char *search_buf, int s_max, int *case_sens, int *use_regex
 		if (foc >= 3) { if (ev.action == ACT_LEFT || ev.action == ACT_RIGHT) foc = 7 - foc; continue; }
 		if (ui_tf_handle_event(&tf, &ev)) { foc = 0; continue; }
 	}
-	curs_set(0); delwin(win); touchwin(stdscr); return res;
+	g_ui_bg_redraw = NULL; curs_set(0); delwin(win); touchwin(stdscr); return res;
 }
 
 int ui_replace_dialog(char *search_buf, int s_max, char *replace_buf, int r_max, int *case_sens, int *use_regex) {
@@ -4198,6 +4201,7 @@ int ui_replace_dialog(char *search_buf, int s_max, char *replace_buf, int r_max,
 			else if (hit == 1) break;
 			else continue;
 		}
+		if (ev.action == ACT_F1) { ui_find_help(); if (g_ui_bg_redraw) g_ui_bg_redraw(); else draw_screen(); wnoutrefresh(stdscr); touchwin(win); continue; }
 		if (ev.action == ACT_ESC || ev.action == ACT_F10) break;
 		if (ev.action == ACT_TAB) { foc = (foc + 1) % 6; continue; }
 		if (ev.action == ACT_SHIFT_TAB) { foc = (foc + 5) % 6; continue; }
@@ -4216,7 +4220,7 @@ int ui_replace_dialog(char *search_buf, int s_max, char *replace_buf, int r_max,
 		if (foc >= 4) { if (ev.action == ACT_LEFT || ev.action == ACT_RIGHT) foc = 9 - foc; continue; }
 		if (foc < 2 && ui_tf_handle_event(&tf[foc], &ev)) continue;
 	}
-	curs_set(0); delwin(win); touchwin(stdscr); return res;
+	g_ui_bg_redraw = NULL; curs_set(0); delwin(win); touchwin(stdscr); return res;
 }
 
 int ui_overwrite_prompt(const char *filename, off_t src_size, time_t src_mtime, off_t dst_size, time_t dst_mtime) {

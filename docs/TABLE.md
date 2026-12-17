@@ -77,7 +77,7 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `F5` | `Delim` | Choose delimiter (`,`, `;`, `\t`, `|`) and re-parse |
 | `F6` | `Sort` | 3-state sort by current column: **Ascending (`▲`) -> Descending (`▼`) -> Reset** to original row order (auto-detects numeric vs text values) |
 | `F7` / `Shift+F7` | `Search` / `Next` | Search text across all table cells / Jump to next match |
-| `Ctrl+F7` | `Replace` | Find & Replace across table or selected block (supports `Case sensitive` & `RegExp` with `$1..$9`) |
+| `Ctrl+F7` | `Replace` | Find & Replace across table or selected block (`Case sensitive` & `RegExp` with `\0`, `\1..`\9` — see [docs/FIND.md](FIND.md)) |
 | `Ctrl+F` / `Esc` | — | Filter rows by case-insensitive substring or `=formula` (e.g. `=c3 > 4.5`, `=c1 >= 10 && c2 < 50`, with persistent history `Up`/`Down` or `▼`) / Clear selection or active filter |
 | `F9` | `CodePg` | Select or convert file code page |
 | `F12` / `Ctrl+I` | `Stats` | Show column statistics popup (`Total rows`, `Non-empty`, `Unique`, `Numeric count`, `Sum`, `Average`, `Min`, `Max`) |

@@ -74,7 +74,7 @@ The editor automatically detects the language by file extension and highlights k
 
 ---
 
-## 5. Search & Interactive Replace (including RegExp)
+## 5. Search & Interactive Replace (including RegExp — see [docs/FIND.md](FIND.md))
 
 * **`F7`** — search text with options:
   * **`[ ] Case sensitive`** — case-sensitive matching (case-insensitive by default, including Unicode/Cyrillic);

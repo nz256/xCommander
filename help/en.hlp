@@ -111,53 +111,6 @@ make
 | `Ctrl+O` | Toggle full terminal mode / panels (with native mouse wheel scroll & selection) |
 | `F10` / `Ctrl+Q` | Save state & histories and quit |
 
-@topic find | File Search (Alt+F7)
-@source src/find.c
-# File Search (Alt+F7)
-
-Press `Alt+F7` in file panels (or `F1` inside the search dialog) to search files and directories by name masks, text content, and formula expressions.
-
-## Search Dialog Fields
-
-| Field / Option | Description |
-| --- | --- |
-| `File mask(s)` | Wildcard masks separated by `;` or `,` (e.g. `*.c;*.h`, `report_*.pdf`, `*`). |
-| `Containing text` | Searches plain-text files for a substring (skips binary files with NUL bytes). |
-| `Formula filter` | Boolean expression evaluated via [[calc|Calculator Engine]] for each entry. |
-| `Recursive` | Descends into subdirectories (`Space` toggles checkboxes). |
-| `Case sensitive` | Makes `Containing text` matching case-sensitive. |
-| `Skip hidden` | Ignores dotfiles and hidden directories starting with `.`. |
-
-## Formula Filter Variables & Units
-
-| Variable / Suffix | Meaning & Examples |
-| --- | --- |
-| `size` | File size in bytes (`0` for directories). Supports `K`, `M`, `G`, `T` (`size > 10M`). |
-| `age` | Seconds elapsed since modification (`mtime`). Supports `s`, `m`, `h`, `d`, `w` (`age < 7d`). |
-| `dir`, `link` | `1` if entry is a directory or symlink, `0` otherwise (`dir == 0 && link == 0`). |
-| `depth` | Directory nesting depth starting at `0` for the current folder (`depth <= 2`). |
-| `mode`, `uid`, `gid` | POSIX permission bits (`(mode & 0111) != 0` for executables) and numeric owner IDs. |
-| `name`, `ext`, `path` | String variables for filename, extension, and relative path (`ext == "log"`). |
-
-## Formula Examples
-
-    size > 1M && age < 7d
-    ext == "c" || ext == "h"
-    dir == 0 && (mode & 0111) != 0 && size < 500K
-
-## Results Window Actions
-
-| Key / Button | Action |
-| --- | --- |
-| `Enter` / `[ Go to ]` | Jump directly to the selected file in the active panel. |
-| `F3` / `[ View (F3) ]` | Open the selected file in the built-in viewer (at matching line if text was searched). |
-| `F4` / `[ Edit (F4) ]` | Open the selected file in the [[editor|Built-in Editor]] at the matching line. |
-| `Insert` / `[ Insert ]` | Paste the full path of the selected item into the command line. |
-| `[ Panel ]` | Panelize: send all found items into a virtual panel for batch file operations. |
-| `Esc` / `[ Close ]` | Close the search results window. |
-
-See also: [[panels|File Panels]], [[calc|Calculator & Formulas]], [[dialogs|Dialogs & Menus]].
-
 @topic editor | Built-in TUI Editor (F4 / xc -e)
 @source docs/EDITOR.md
 
@@ -227,7 +180,7 @@ The editor automatically detects the language by file extension and highlights k
 * **`Alt+Backspace`** — delete word to the left of the cursor.
 * **`Ctrl+Z` / `Ctrl+R`** — Undo / Redo changes (up to **64 steps**).
 
-# 5. Search & Interactive Replace (including RegExp)
+# 5. Search & Interactive Replace (including RegExp — see [[find|docs/FIND.md]])
 
 * **`F7`** — search text with options:
   * **`[ ] Case sensitive`** — case-sensitive matching (case-insensitive by default, including Unicode/Cyrillic);
@@ -377,13 +330,59 @@ The built-in full-screen tabular viewer and editor opens delimited text tables (
 | `F5` | `Delim` | Choose delimiter (`,`, `;`, `\t`, `|`) and re-parse |
 | `F6` | `Sort` | 3-state sort by current column: **Ascending (`▲`) -> Descending (`▼`) -> Reset** to original row order (auto-detects numeric vs text values) |
 | `F7` / `Shift+F7` | `Search` / `Next` | Search text across all table cells / Jump to next match |
-| `Ctrl+F7` | `Replace` | Find & Replace across table or selected block (supports `Case sensitive` & `RegExp` with `$1..$9`) |
+| `Ctrl+F7` | `Replace` | Find & Replace across table or selected block (`Case sensitive` & `RegExp` with `\0`, `\1..`\9` — see [[find|docs/FIND.md]]) |
 | `Ctrl+F` / `Esc` | — | Filter rows by case-insensitive substring or `=formula` (e.g. `=c3 > 4.5`, `=c1 >= 10 && c2 < 50`, with persistent history `Up`/`Down` or `▼`) / Clear selection or active filter |
 | `F9` | `CodePg` | Select or convert file code page |
 | `F12` / `Ctrl+I` | `Stats` | Show column statistics popup (`Total rows`, `Non-empty`, `Unique`, `Numeric count`, `Sum`, `Average`, `Min`, `Max`) |
 | `Ctrl+Alt+C` / `Ctrl+Alt+=` | — | Open ALG/RPN Calculator (`c0`/`s0` = row `#`, `c1..c64` numeric, `s1..s64` text columns; `Ctrl+J` writes to cell) / Evaluate active cell formula in place ([[calc|docs/CALC.md]]) |
 | `Alt+=` / `Ctrl+D` | — | Batch formula & series menu (fill formula down, evaluate column formulas with progress bar & `Esc` cancel, or `Ctrl+D` Fill Series / auto-numbering `start, step` / `ID-001, 1`) |
 | `F10` / `Esc` | `Quit` | Exit Table Editor (prompts if modified) |
+
+@topic find | Search, Find & Replace / RegExp (Alt+F7 / Ctrl+F7)
+@source docs/FIND.md
+
+xCommander uses one unified built-in **UTF-8 Regular Expression (`RegExp`)** engine across **File Search (`Alt+F7`)**, **Text Editor (`F7` / `Ctrl+F7`)**, and **Table Editor (`F7` / `Ctrl+F7`)**. Press **`F1`** inside any Search or Replace dialog to open this page.
+
+# 1. Where Search & Replace Work
+
+| Context | Shortcut | Capabilities |
+| :--- | :--- | :--- |
+| **File Panels** | **`Alt+F7`** | Find files by mask (`*.csv;*.log`) and/or content (`Containing text`) with `Case sensitive`, `RegExp`, directory exclusions, and feed to panel |
+| **Text Editor** | **`F7`** / **`Shift+F7`** | Find forward / next match across file (`Case sensitive`, `RegExp`, multi-line `\n`) |
+| **Text Editor** | **`Ctrl+F7`** | Interactive Replace (`Replace`, `All`, `Skip`, `Cancel`); `All` runs in single-pass `O(N)` with progress bar (`Esc` cancels) |
+| **Table Editor** | **`F7`** / **`Shift+F7`** | Find text across cells / jump to next matching cell |
+| **Table Editor** | **`Ctrl+F7`** | Replace inside **selected cell block** or **entire table** (`All` shows progress bar; `Esc` cancels) |
+
+# 2. Regular Expression Syntax (`[x] RegExp`)
+
+| Construct | Meaning | Example |
+| :--- | :--- | :--- |
+| `.` | Any character except `\n` | `a.c` (`abc`, `a1c`) |
+| `\d` / `\D` | Digit `0..9` / non-digit | `\d+`, `\d+\.\d+` |
+| `\w` / `\W` | Letter, digit, or `_` (Unicode) / non-word | `\w+` |
+| `\s` / `\S` | Space or tab (`' '`, `'\t'`) / non-whitespace | `\s+` |
+| `^` / `$` | Start / end of line (or cell in Table Editor) | `^0\.0$` |
+| `*`, `+`, `?` | Greedy quantifiers: `0+`, `1+`, `0..1` | `".*"` |
+| `*?`, `+?`, `??` | Lazy quantifiers (earliest match) | `".*?"` |
+| `(...)` | Capture group (up to **9** groups) | `(\w+)\s*=\s*(.+)` |
+| `\.`, `\(`, `\)` | Escape metacharacters (`.`, `(`, `)`, `*`, `+`, `?`, `^`, `$`, `\`) | `func\((.*?)\)` |
+
+> **Note:** `[0-9]` classes and `(?=...)` lookarounds are not used — use `\d`, `\w`, `\s`, and `(...)`.
+
+# 3. Replacement Tokens (`Ctrl+F7`)
+
+| Token | Inserts on Replacement |
+| :--- | :--- |
+| **`\0`** | Entire matched text |
+| **`\1` .. `\9`** | Text captured by group `(...)` |
+| **`\n`**, **`\t`**, **`\r`**, **`\\`** | Newline, tab, carriage return, literal `\` |
+
+# 4. Practical Examples
+
+1. **Exact cell value in Table Editor (`0.0` -> `1.1`)**: Search `^0\.0$` (`RegExp`), Replace `1.1`.
+2. **Swap assignment sides (`a = b` -> `b = a`)**: Search `^(\s*)(\w+)\s*=\s*(.+)$`, Replace `\1\3 = \2`.
+3. **Wrap numbers in brackets (`42` -> `[42]`)**: Search `\d+`, Replace `[\0]`.
+4. **Overlapping CSV delimiters (`,0.0,0.0,`)**: Search `,0\.0` -> Replace `,1.1` (match only left comma), or run `All` twice.
 
 @topic calc | ALG / RPN Calculator & Formulas (Ctrl+Alt+C)
 @source docs/CALC.md

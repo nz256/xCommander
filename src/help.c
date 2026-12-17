@@ -342,7 +342,7 @@ static void draw_styled_text(WINDOW *win, int y, int x, int max_w, const char *t
 		chtype attr = base_attr;
 		if (link_idx >= 0) {
 			int is_act = (row_idx == act_row && act_tgt && !strcmp(hl->links[link_idx].target, act_tgt));
-			attr = is_act ? g_ui_theme.btn_focus : (chtype)(COLOR_PAIR(5) | A_UNDERLINE | A_BOLD);
+			attr = is_act ? (chtype)g_ui_theme.btn_focus : (chtype)(COLOR_PAIR(5) | A_UNDERLINE | A_BOLD);
 		} else if (in_code) {
 			short fg, bg, ycol = (COLORS >= 16) ? 18 : COLOR_BLUE;
 			pair_content(PAIR_NUMBER(g_ui_theme.win_bg), &fg, &bg);
