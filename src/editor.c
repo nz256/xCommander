@@ -11,6 +11,7 @@
 #include <wctype.h>
 #include "xc.h"
 #include "ui.h"
+#include "progress.h"
 #include "sudo_helper.h"
 #include "widgets.h"
 #include "exec.h"
@@ -2060,7 +2061,15 @@ static int ed_interactive_replace(EditorState *ed) {
 		int pos = (ed->cur_y < ed->line_count) ? (st[ed->cur_y] + ed->cur_x) : fl;
 		if (pos < 0) pos = 0;
 		int cnt = 0, rall = 0, undo_ok = 0;
+		wchar_t *out_fb = NULL;
+		size_t out_len = 0, out_cap = 0;
+		int copy_from = 0, last_out_pos = 0, cancelled = 0;
+		UiProgress prog; int use_prog = 0;
 		while (pos <= fl) {
+			if (rall && use_prog && ((pos & 16383) == 0)) {
+				prog.done_files = pos;
+				if (progress_update(&prog, ed->search_query, NULL, 0, 0, 0)) { cancelled = 1; break; }
+			}
 			XcCap cap[10]; for (int g = 0; g < 10; g++) cap[g].s = cap[g].e = -1;
 			int ep = pos;
 			if (!xc_match(&pat, 0, fb, fl, pos, cap, &ep)) { pos++; continue; }
@@ -2078,19 +2087,54 @@ static int ed_interactive_replace(EditorState *ed) {
 				ed_clear_sel(ed);
 				if (act == 0) { free(wr); break; }
 				if (act == 3) { free(wr); pos++; continue; }
-				if (act == 2) rall = 1;
+				if (act == 2) {
+					rall = 1;
+					out_cap = (size_t)(fl + 1024);
+					out_fb = malloc(out_cap * sizeof(wchar_t));
+					if (!out_fb) { free(wr); break; }
+					copy_from = 0; out_len = 0;
+					if (fl - pos > 20000) { int dsy = 1, dsx = 0; ed_draw(ed, &dsy, &dsx); wnoutrefresh(stdscr); use_prog = 1; progress_open(&prog, "Replacing All (Esc=Cancel)", 0); prog.total_files = fl; }
+				}
 			}
 			if (!undo_ok) { ed_push_undo(ed); undo_ok = 1; }
-			int diff = rlen - mlen;
-			if ((size_t)(fl + diff + 2) > fcap) { fcap = (size_t)(fl + diff + 1024); wchar_t *nb = realloc(fb, fcap * sizeof(wchar_t)); if (!nb) { free(wr); break; } fb = nb; }
-			wmemmove(fb + pos + rlen, fb + ep, (size_t)(fl - ep + 1));
-			if (rlen > 0) wmemcpy(fb + pos, wr, (size_t)rlen);
-			fl += diff; free(wr); cnt++;
-			if (!rall) {
+			if (rall) {
+				size_t pre = (size_t)(pos - copy_from);
+				size_t need = out_len + pre + (size_t)rlen + 2;
+				if (need > out_cap) {
+					while (out_cap < need) out_cap = out_cap * 2 + 1024;
+					wchar_t *nb = realloc(out_fb, out_cap * sizeof(wchar_t));
+					if (!nb) { free(wr); break; }
+					out_fb = nb;
+				}
+				if (pre > 0) { wmemcpy(out_fb + out_len, fb + copy_from, pre); out_len += pre; }
+				if (rlen > 0) { wmemcpy(out_fb + out_len, wr, (size_t)rlen); out_len += (size_t)rlen; }
+				last_out_pos = (int)out_len;
+				copy_from = ep;
+				free(wr); cnt++;
+				pos = (mlen == 0) ? (ep + 1) : ep;
+			} else {
+				int diff = rlen - mlen;
+				if ((size_t)(fl + diff + 2) > fcap) { fcap = (size_t)(fl + diff + 1024); wchar_t *nb = realloc(fb, fcap * sizeof(wchar_t)); if (!nb) { free(wr); break; } fb = nb; }
+				wmemmove(fb + pos + rlen, fb + ep, (size_t)(fl - ep + 1));
+				if (rlen > 0) wmemcpy(fb + pos, wr, (size_t)rlen);
+				fl += diff; free(wr); cnt++;
 				ed_unflat(ed, fb, fl); free(st); st = malloc((size_t)(ed->line_count + 1) * sizeof(int)); if (!st) break;
 				int k = 0; for (int y = 0; y < ed->line_count; y++) { st[y] = k; k += ed->lines[y].len + (y + 1 < ed->line_count ? 1 : 0); } st[ed->line_count] = k;
+				pos += (mlen == 0 && rlen == 0) ? 1 : (mlen == 0 ? rlen + 1 : rlen);
 			}
-			pos += (mlen == 0 && rlen == 0) ? 1 : (mlen == 0 ? rlen + 1 : rlen);
+		}
+		if (use_prog) progress_close(&prog);
+		if (out_fb) {
+			if (!cancelled) {
+				size_t tail = (size_t)(fl - copy_from);
+				size_t need = out_len + tail + 2;
+				if (need > out_cap) { wchar_t *nb = realloc(out_fb, need * sizeof(wchar_t)); if (nb) out_fb = nb; }
+				if (tail > 0) { wmemcpy(out_fb + out_len, fb + copy_from, tail); out_len += tail; }
+				out_fb[out_len] = L'\0';
+				free(fb); fb = out_fb; fl = (int)out_len; pos = last_out_pos;
+			} else {
+				free(out_fb);
+			}
 		}
 		if (undo_ok) {
 			ed_unflat(ed, fb, fl); free(st); st = malloc((size_t)(ed->line_count + 1) * sizeof(int));

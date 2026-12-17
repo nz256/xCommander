@@ -12,7 +12,7 @@
 | `src/calc.c` | 650 |  |
 | `src/calc_str.c` | 235 |  |
 | `src/cmdline.c` | 250 |  |
-| `src/editor.c` | 3256 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
+| `src/editor.c` | 3300 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
 | `src/encoding.c` | 224 |  |
 | `src/exec.c` | 1867 | File operations (copy/move/delete/link/chmod/chown), archive browsing, `sudo` privilege helper |
 | `src/find.c` | 498 | File & content search (`Alt+F7`), virtual Temp Panel integration |
@@ -52,11 +52,11 @@
 | `DirHistoryEntry` | `include/xc.h:61-64` |
 | `FileHistoryEntry` | `include/xc.h:68-74` |
 | `RenItem` | `src/batch_rename.c:23-31` |
-| `EditorLine` | `src/editor.c:23-27` |
-| `EditorSnap` | `src/editor.c:29-35` |
-| `SyntaxLang` | `src/editor.c:48-55` |
-| `EditorState` | `src/editor.c:202-232` |
-| `EdMacro` | `src/editor.c:610-616` |
+| `EditorLine` | `src/editor.c:24-28` |
+| `EditorSnap` | `src/editor.c:30-36` |
+| `SyntaxLang` | `src/editor.c:49-56` |
+| `EditorState` | `src/editor.c:203-233` |
+| `EdMacro` | `src/editor.c:611-617` |
 | `FindResult` | `src/find.c:32-38` |
 | `FindCtx` | `src/find.c:40-58` |
 | `ScanUi` | `src/info_panel.c:51-56` |
@@ -120,8 +120,8 @@
 - **Public:** `cmdline_init` (:24), `cmdline_clear` (:28), `cmdline_set_text` (:39), `cmdline_get_utf8` (:52), `cmdline_insert_wstr` (:81), `cmdline_insert_path` (:94), `cmdline_insert_filename` (:111), `cmdline_copy` (:131), `cmdline_cut` (:160), `cmdline_paste` (:167), `cmdline_handle_edit_key` (:196)
 
 ### `src/editor.c`
-- **Public:** `ui_edit_file` (:2328), `ui_edit_file_at` (:2332), `ed_sock_handle_cmd` (:2414), `ui_edit_file_switch` (:2544), `ui_edit_file_ex` (:3202), `ed_regex_replace_utf8` (:3218)
-- **Key internal:** `ed_macro_play_step` (:625), `ed_macro_rec_step` (:635), `ed_macros_get_path` (:643), `ed_macros_save` (:654), `ed_macros_load` (:671), `ed_macro_is_recordable` (:709), `ed_macro_prompt_key` (:716), `ed_macro_key_name` (:760), `ed_macro_preview` (:777), `ed_macro_manager` (:839), `ed_draw_bars` (:966), `ed_draw` (:1217), `ed_b64_encode` (:2344), `ed_b64_val` (:2360), `ed_b64_decode` (:2369)
+- **Public:** `ui_edit_file` (:2372), `ui_edit_file_at` (:2376), `ed_sock_handle_cmd` (:2458), `ui_edit_file_switch` (:2588), `ui_edit_file_ex` (:3246), `ed_regex_replace_utf8` (:3262)
+- **Key internal:** `ed_macro_play_step` (:626), `ed_macro_rec_step` (:636), `ed_macros_get_path` (:644), `ed_macros_save` (:655), `ed_macros_load` (:672), `ed_macro_is_recordable` (:710), `ed_macro_prompt_key` (:717), `ed_macro_key_name` (:761), `ed_macro_preview` (:778), `ed_macro_manager` (:840), `ed_draw_bars` (:967), `ed_draw` (:1218), `ed_b64_encode` (:2388), `ed_b64_val` (:2404), `ed_b64_decode` (:2413)
 
 ### `src/encoding.c`
 - **Public:** `encoding_detect` (:34), `encoding_is_valid` (:65), `encoding_convert` (:74), `encoding_ui_select` (:147), `encoding_count_lossy` (:192)

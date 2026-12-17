@@ -30,8 +30,8 @@ static void draw_bar(WINDOW *w, int y, int x, int bar_w, int pct) {
 }
 
 void progress_open(UiProgress *p, const char *title, int two_bars) {
-	draw_screen();
-	refresh();
+	touchwin(stdscr);
+	wnoutrefresh(stdscr);
 	memset(p, 0, sizeof(*p));
 	snprintf(p->title, sizeof(p->title), "%s", title ? title : "Progress");
 	p->two_bars = two_bars;
