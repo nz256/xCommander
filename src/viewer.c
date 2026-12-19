@@ -25,6 +25,7 @@ extern Panel *active_panel;
 extern char g_ed_last_search[128];
 
 typedef struct {
+	FILE *stream_fp;
 	unsigned char *raw_data;
 	size_t raw_size;
 	unsigned char *data;
@@ -167,6 +168,16 @@ static void viewer_draw_bars(const ViewerState *vs, const char *filepath, int he
 static void viewer_draw_hex(const ViewerState *vs, int height, int width) {
 	int vis_rows = height - 2;
 	int total_rows = (int)((vs->raw_size + 15) / 16);
+	unsigned char page_buf[4096];
+	size_t page_base = (size_t)vs->top_line * 16;
+	size_t page_len = 0;
+	if (vs->stream_fp && page_base < vs->raw_size) {
+		size_t want = (size_t)vis_rows * 16;
+		if (want > sizeof(page_buf)) want = sizeof(page_buf);
+		if (page_base + want > vs->raw_size) want = vs->raw_size - page_base;
+		if (fseeko(vs->stream_fp, (off_t)page_base, SEEK_SET) == 0)
+			page_len = fread(page_buf, 1, want, vs->stream_fp);
+	}
 	for (int r = 0; r < vis_rows; r++) {
 		int row_idx = vs->top_line + r;
 		int y = 1 + r;
@@ -184,8 +195,8 @@ static void viewer_draw_hex(const ViewerState *vs, int height, int width) {
 			size_t off = base_off + (size_t)b;
 			int hx = 10 + b * 3 + (b >= 8 ? 1 : 0);
 			int ax = 60 + b;
-			if (off < vs->raw_size) {
-				unsigned char byte = vs->raw_data[off];
+			if (off < vs->raw_size && (!vs->stream_fp || (off >= page_base && off - page_base < page_len))) {
+				unsigned char byte = vs->stream_fp ? page_buf[off - page_base] : vs->raw_data[off];
 				int is_cur = (off == vs->cur_byte);
 				int is_match = (vs->match_len > 0 && off >= vs->match_offset && off < vs->match_offset + vs->match_len);
 				attrset(is_cur ? (COLOR_PAIR(86) | A_BOLD) : (is_match ? COLOR_PAIR(2) : COLOR_PAIR(1)));
@@ -274,7 +285,38 @@ static void viewer_draw_text(const ViewerState *vs, int height, int width) {
 
 static int viewer_search(ViewerState *vs, size_t start_off) {
 	size_t qlen = strlen(vs->search_query);
-	if (qlen == 0 || !vs->data || vs->size < qlen) return 0;
+	if (qlen == 0) return 0;
+	if (vs->stream_fp) {
+		if (vs->raw_size < qlen || start_off + qlen > vs->raw_size) return 0;
+		const size_t chunk_sz = 1024 * 1024;
+		unsigned char *cbuf = malloc(chunk_sz + qlen);
+		if (!cbuf) return 0;
+		size_t pos = start_off;
+		int found = 0;
+		while (pos + qlen <= vs->raw_size) {
+			if (input_check_esc()) break;
+			size_t to_read = chunk_sz + qlen - 1;
+			if (pos + to_read > vs->raw_size) to_read = vs->raw_size - pos;
+			if (fseeko(vs->stream_fp, (off_t)pos, SEEK_SET) != 0) break;
+			size_t got = fread(cbuf, 1, to_read, vs->stream_fp);
+			if (got < qlen) break;
+			for (size_t i = 0; i + qlen <= got; i++) {
+				if (strncasecmp((const char *)(cbuf + i), vs->search_query, qlen) == 0) {
+					vs->match_offset = pos + i;
+					vs->match_len = qlen;
+					vs->cur_byte = pos + i;
+					vs->top_line = (int)((pos + i) / 16);
+					found = 1;
+					break;
+				}
+			}
+			if (found || pos + got >= vs->raw_size) break;
+			pos += got - (qlen - 1);
+		}
+		free(cbuf);
+		return found;
+	}
+	if (!vs->data || vs->size < qlen) return 0;
 
 	for (size_t i = start_off; i + qlen <= vs->size; i++) {
 		if (strncasecmp((const char *)(vs->data + i), vs->search_query, qlen) == 0) {
@@ -320,53 +362,63 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 		ui_message("Error", "Cannot open file for viewing");
 		return 0;
 	}
-	fseek(f, 0, SEEK_END);
-	long fsz = ftell(f);
-	fseek(f, 0, SEEK_SET);
-	if (fsz < 0) fsz = 0;
+	fseeko(f, 0, SEEK_END);
+	off_t fsz_off = ftello(f);
+	fseeko(f, 0, SEEK_SET);
+	if (fsz_off < 0) fsz_off = 0;
 
 	g_in_sub_ui = 1;
 	ViewerState vs;
 	memset(&vs, 0, sizeof(vs));
 	snprintf(vs.search_query, sizeof(vs.search_query), "%s", g_ed_last_search);
-	vs.raw_size = (size_t)fsz;
+	vs.raw_size = (size_t)fsz_off;
 	vs.wrap_mode = 1;
 
-	if (vs.raw_size > 0) {
-		vs.raw_data = malloc(vs.raw_size + 1);
-		if (!vs.raw_data) {
-			fclose(f);
-			ui_message("Error", "Out of memory");
-			return 0;
-		}
-		vs.raw_size = fread(vs.raw_data, 1, vs.raw_size, f);
-		vs.raw_data[vs.raw_size] = '\0';
-	}
-	fclose(f);
-	encoding_detect((const char *)vs.raw_data, vs.raw_size, vs.encoding, sizeof(vs.encoding));
-	viewer_build_hex_table(&vs);
-	char *conv_buf = NULL; size_t conv_len = 0;
-	if (vs.raw_size > 0 && strcasecmp(vs.encoding, "UTF-8") != 0 && encoding_convert(vs.encoding, "UTF-8", (const char *)vs.raw_data, vs.raw_size, &conv_buf, &conv_len)) {
-		vs.data = (unsigned char *)conv_buf;
-		vs.size = conv_len;
-	} else {
-		vs.data = malloc(vs.raw_size + 1);
-		if (vs.data) { if (vs.raw_size > 0) memcpy(vs.data, vs.raw_data, vs.raw_size); vs.data[vs.raw_size] = 0; }
-		vs.size = vs.raw_size;
-	}
-
-	for (size_t i = 0; i < vs.size && i < 512; i++) {
-		if (vs.data[i] == 0) { vs.hex_mode = 1; break; }
-	}
 	KittyImageInfo kimg; memset(&kimg, 0, sizeof(kimg));
 	int img_mode = 0, zoom = 1, pan_x = 0, pan_y = 0, lines_indexed = 0;
-	if (kitty_gfx_supported() && kitty_gfx_is_image_ext(filepath)) {
-		int h0, w0; getmaxyx(stdscr, h0, w0); (void)h0;
-		attrset(COLOR_PAIR(2)); mvhline(0, 0, ' ', w0);
-		mvprintw(0, 1, "Loading image: %s ...", filepath); attrset(A_NORMAL); refresh();
-		if (kitty_gfx_prepare(filepath, 0, 0, 0, &kimg)) { img_mode = 1; vs.hex_mode = 0; }
+	if (vs.raw_size > 8 * 1024 * 1024) {
+		vs.stream_fp = f;
+		vs.size = vs.raw_size;
+		vs.hex_mode = 1;
+		char probe[65536];
+		size_t pn = fread(probe, 1, sizeof(probe) - 1, f);
+		probe[pn] = '\0';
+		encoding_detect(probe, pn, vs.encoding, sizeof(vs.encoding));
+		viewer_build_hex_table(&vs);
+	} else {
+		if (vs.raw_size > 0) {
+			vs.raw_data = malloc(vs.raw_size + 1);
+			if (!vs.raw_data) {
+				fclose(f);
+				ui_message("Error", "Out of memory");
+				return 0;
+			}
+			vs.raw_size = fread(vs.raw_data, 1, vs.raw_size, f);
+			vs.raw_data[vs.raw_size] = '\0';
+		}
+		fclose(f);
+		encoding_detect((const char *)vs.raw_data, vs.raw_size, vs.encoding, sizeof(vs.encoding));
+		viewer_build_hex_table(&vs);
+		char *conv_buf = NULL; size_t conv_len = 0;
+		if (vs.raw_size > 0 && strcasecmp(vs.encoding, "UTF-8") != 0 && encoding_convert(vs.encoding, "UTF-8", (const char *)vs.raw_data, vs.raw_size, &conv_buf, &conv_len)) {
+			vs.data = (unsigned char *)conv_buf;
+			vs.size = conv_len;
+		} else {
+			vs.data = malloc(vs.raw_size + 1);
+			if (vs.data) { if (vs.raw_size > 0) memcpy(vs.data, vs.raw_data, vs.raw_size); vs.data[vs.raw_size] = 0; }
+			vs.size = vs.raw_size;
+		}
+		for (size_t i = 0; i < vs.size && i < 512; i++) {
+			if (vs.data[i] == 0) { vs.hex_mode = 1; break; }
+		}
+		if (kitty_gfx_supported() && kitty_gfx_is_image_ext(filepath)) {
+			int h0, w0; getmaxyx(stdscr, h0, w0); (void)h0;
+			attrset(COLOR_PAIR(2)); mvhline(0, 0, ' ', w0);
+			mvprintw(0, 1, "Loading image: %s ...", filepath); attrset(A_NORMAL); refresh();
+			if (kitty_gfx_prepare(filepath, 0, 0, 0, &kimg)) { img_mode = 1; vs.hex_mode = 0; }
+		}
+		if (!img_mode) { viewer_index_lines(&vs); lines_indexed = 1; }
 	}
-	if (!img_mode) { viewer_index_lines(&vs); lines_indexed = 1; }
 	curs_set(0);
 
 	while (1) {
@@ -630,7 +682,7 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 			}
 		} else if (ev.action == ACT_F1) {
 			ui_help();
-		} else if (ev.action == ACT_F9 && !img_mode) {
+		} else if (ev.action == ACT_F9 && !img_mode && !vs.stream_fp) {
 			char picked[32] = "";
 			if (encoding_ui_select(vs.encoding, picked, sizeof(picked))) {
 				char *cb = NULL; size_t cl = 0;
@@ -669,7 +721,7 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 			if (ev.action == ACT_DOWN) pan_y += step_y;
 			if (ev.action == ACT_LEFT) pan_x -= step_x;
 			if (ev.action == ACT_RIGHT) pan_x += step_x;
-		} else if (ev.action == ACT_F4) { if (!lines_indexed) { viewer_index_lines(&vs); lines_indexed = 1; }
+		} else if (ev.action == ACT_F4) { if (vs.stream_fp) { ui_message("Viewer", "File > 8 MB: HEX stream mode only"); continue; } if (!lines_indexed) { viewer_index_lines(&vs); lines_indexed = 1; }
 			if (kimg.valid && img_mode) { kitty_gfx_clear(); img_mode = 0; vs.hex_mode = 1; vs.top_line = 0; clearok(stdscr, TRUE); continue; }
 			if (kimg.valid && !img_mode) { img_mode = 1; vs.hex_mode = 0; clearok(stdscr, TRUE); continue; }
 			vs.hex_mode = !vs.hex_mode;
@@ -846,6 +898,7 @@ int ui_view_file_ex_at(const char *filepath, int start_line, int start_col, int 
 	if (out_line) *out_line = vs.cur_line + 1;
 	if (out_col) *out_col = vs.cur_col + 1;
 	if (kimg.valid) { kitty_gfx_clear(); kitty_gfx_free(&kimg); }
+	if (vs.stream_fp) fclose(vs.stream_fp);
 	free(vs.line_offsets);
 	free(vs.raw_data);
 	free(vs.data);

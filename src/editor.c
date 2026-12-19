@@ -457,7 +457,7 @@ static void ed_convert_indent_all(EditorState *ed, int to_spaces) {
 	ed->modified = 1;
 }
 
-static void ed_load_file(EditorState *ed, const char *filepath) {
+static int ed_load_file(EditorState *ed, const char *filepath) {
 	if (filepath && filepath[0] == '~' && (filepath[1] == '/' || filepath[1] == '\0')) {
 		const char *home = getenv("HOME");
 		snprintf(ed->filepath, sizeof(ed->filepath), "%s%s", (home && *home) ? home : "", filepath + 1);
@@ -472,26 +472,52 @@ static void ed_load_file(EditorState *ed, const char *filepath) {
 	FILE *f = fopen(filepath, "rb");
 	if (!f) {
 		ed_insert_line(ed, 0, L"", 0);
-		return;
+		return 1;
 	}
-	fseek(f, 0, SEEK_END);
-	long fsz = ftell(f);
-	fseek(f, 0, SEEK_SET);
+	fseeko(f, 0, SEEK_END);
+	off_t fsz = ftello(f);
+	fseeko(f, 0, SEEK_SET);
 	if (fsz <= 0) {
 		fclose(f);
 		ed_insert_line(ed, 0, L"", 0);
-		return;
+		return 1;
 	}
 	char *raw = malloc((size_t)fsz + 1);
 	if (!raw) {
 		fclose(f);
-		ed_insert_line(ed, 0, L"", 0);
-		return;
+		ui_message("Editor", "Out of memory loading file");
+		return 0;
 	}
-	size_t n = fread(raw, 1, (size_t)fsz, f);
+	UiProgress prog;
+	int use_prog = (fsz > 4 * 1024 * 1024);
+	if (use_prog) {
+		progress_open(&prog, "Loading into Editor", 0);
+		prog.total_bytes = fsz * 2;
+		prog.total_files = 100;
+		prog.done_files = 0;
+		progress_update(&prog, filepath, NULL, 0, fsz * 2, 1);
+	}
+	size_t n = 0;
+	while (n < (size_t)fsz) {
+		size_t chunk = (size_t)fsz - n;
+		if (chunk > 1024 * 1024) chunk = 1024 * 1024;
+		size_t got = fread(raw + n, 1, chunk, f);
+		if (got == 0) break;
+		n += got;
+		if (use_prog) {
+			prog.done_bytes = (off_t)n;
+			prog.done_files = (long)((prog.done_bytes * 100) / prog.total_bytes);
+			if (progress_update(&prog, filepath, NULL, (off_t)n, fsz * 2, 0)) {
+				fclose(f);
+				free(raw);
+				progress_close(&prog);
+				return 0;
+			}
+		}
+	}
 	fclose(f);
 	raw[n] = '\0';
-	if (!ed->encoding[0]) encoding_detect(raw, n, ed->encoding, sizeof(ed->encoding));
+	if (!ed->encoding[0]) encoding_detect(raw, n > 65536 ? 65536 : n, ed->encoding, sizeof(ed->encoding));
 	char *utf8_raw = NULL; size_t utf8_len = 0;
 	if (strcasecmp(ed->encoding, "UTF-8") != 0 && encoding_convert(ed->encoding, "UTF-8", raw, n, &utf8_raw, &utf8_len)) {
 		free(raw);
@@ -522,10 +548,20 @@ static void ed_load_file(EditorState *ed, const char *filepath) {
 				ed_insert_line(ed, ed->line_count, wbuf, (int)wlen);
 				free(wbuf);
 			}
+			if (use_prog && ((ed->line_count & 2047) == 0)) {
+				prog.done_bytes = fsz + (off_t)i;
+				prog.done_files = (long)((prog.done_bytes * 100) / prog.total_bytes);
+				if (progress_update(&prog, filepath, NULL, prog.done_bytes, fsz * 2, 0)) {
+					free(raw);
+					progress_close(&prog);
+					return 0;
+				}
+			}
 			start = i + 1;
 		}
 	}
 	free(raw);
+	if (use_prog) progress_close(&prog);
 	if (ed->line_count == 0) ed_insert_line(ed, 0, L"", 0);
 	ed_detect_indent_style(ed);
 	if (ed->syntax == &SYNTAX_LANGS[4] && ed->line_count > 0 && ed->lines[0].len > 2 &&
@@ -533,6 +569,7 @@ static void ed_load_file(EditorState *ed, const char *filepath) {
 		if (wcsstr(ed->lines[0].text, L"python")) ed->syntax = &SYNTAX_LANGS[1];
 		else if (wcsstr(ed->lines[0].text, L"sh") || wcsstr(ed->lines[0].text, L"bash") || wcsstr(ed->lines[0].text, L"zsh")) ed->syntax = &SYNTAX_LANGS[2];
 	}
+	return 1;
 }
 
 static int ed_save_file(EditorState *ed) {
@@ -2589,6 +2626,39 @@ extern void (*g_ui_bg_redraw)(void);
 static void ed_bg_redraw(void) { if (g_active_ed) { int sy = 1, sx = 0; ed_draw(g_active_ed, &sy, &sx); } }
 
 int ui_edit_file_switch(const char *filepath, int start_line, int start_col, char *out_path, size_t out_path_sz, int *out_line, int *out_col) {
+	{
+		struct stat st_chk;
+		if (filepath && stat(filepath, &st_chk) == 0 && S_ISREG(st_chk.st_mode) && st_chk.st_size > 2 * 1024 * 1024) {
+			int is_bin = 0;
+			FILE *fp_chk = fopen(filepath, "rb");
+			if (fp_chk) {
+				unsigned char probe[512];
+				size_t pn = fread(probe, 1, sizeof(probe), fp_chk);
+				fclose(fp_chk);
+				for (size_t i = 0; i < pn; i++) if (probe[i] == 0) { is_bin = 1; break; }
+			}
+			if (is_bin || st_chk.st_size > 32 * 1024 * 1024) {
+				char title[96], picked[64] = "";
+				double mb = (double)st_chk.st_size / (1024.0 * 1024.0);
+				snprintf(title, sizeof(title), "Large / Binary File (%.1f MB%s)", mb, is_bin ? " binary" : "");
+				const char *opts[3] = {
+					"1. Open in fast Viewer (F3)",
+					"2. Load into Text Editor (Esc to cancel)",
+					"3. Cancel"
+				};
+				if (!ui_dialog_menu(title, opts, 3, picked, sizeof(picked)) || picked[0] == '3') {
+					touchwin(stdscr);
+					return 0;
+				}
+				if (picked[0] == '1') {
+					if (out_path && out_path != filepath && out_path_sz > 0) snprintf(out_path, out_path_sz, "%s", filepath);
+					if (out_line) *out_line = 1;
+					if (out_col) *out_col = 1;
+					return 1;
+				}
+			}
+		}
+	}
 	int switch_to_view = 0;
 	ed_macros_load();
 	g_in_sub_ui = 1;
@@ -2600,7 +2670,13 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 	snprintf(ed.replace_query, sizeof(ed.replace_query), "%s", g_ed_last_replace);
 	ed.search_case_sens = g_ed_last_case;
 	ed.search_use_regex = g_ed_last_regex;
-	ed_load_file(&ed, filepath);
+	if (!ed_load_file(&ed, filepath)) {
+		g_active_ed = prev_active_ed;
+		ed_free(&ed);
+		g_in_sub_ui = 0;
+		touchwin(stdscr);
+		return 0;
+	}
 	if (ed.line_count > 0) {
 		if (start_line > 0) {
 			int ty = start_line - 1;
