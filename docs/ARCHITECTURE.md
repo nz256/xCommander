@@ -16,7 +16,7 @@
 | `src/encoding.c` | 224 |  |
 | `src/exec.c` | 1867 | File operations (copy/move/delete/link/chmod/chown), archive browsing, `sudo` privilege helper |
 | `src/find.c` | 498 | File & content search (`Alt+F7`), virtual Temp Panel integration |
-| `src/help.c` | 640 |  |
+| `src/help.c` | 639 |  |
 | `src/info_panel.c` | 264 | Quick view (`Ctrl+Q`) and file/filesystem info panel (`Ctrl+I`) |
 | `src/input.c` | 633 | Raw terminal input, Kitty keyboard protocol (`CSI u`), mouse & modifier tracking, macro recording/playback hooks |
 | `src/kitty_gfx.c` | 351 | Native Kitty graphics protocol rendering (`PNG`, `JPG`, `WebP`, `PPM`/`PAM`) |
@@ -135,8 +135,8 @@
 - **Key internal:** `find_draw_progress` (:65)
 
 ### `src/help.c`
-- **Public:** `help_set_lang` (:56), `ui_help_topic` (:418)
-- **Key internal:** `draw_hlp_btn` (:294), `draw_styled_text` (:317)
+- **Public:** `help_set_lang` (:55), `ui_help_topic` (:417)
+- **Key internal:** `draw_hlp_btn` (:293), `draw_styled_text` (:316)
 
 ### `src/info_panel.c`
 - **Public:** `draw_info_panel` (:158)

@@ -4,7 +4,6 @@
 #include "ui.h"
 #include "widgets.h"
 #include "input.h"
-#include "utils.h"
 #include <ncurses.h>
 #include <stdio.h>
 #include <stdlib.h>
