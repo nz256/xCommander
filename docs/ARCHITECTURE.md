@@ -21,7 +21,7 @@
 | `src/input.c` | 633 | Raw terminal input, Kitty keyboard protocol (`CSI u`), mouse & modifier tracking, macro recording/playback hooks |
 | `src/kitty_gfx.c` | 351 | Native Kitty graphics protocol rendering (`PNG`, `JPG`, `WebP`, `PPM`/`PAM`) |
 | `src/macro.c` | 267 |  |
-| `src/main.c` | 2646 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
+| `src/main.c` | 2669 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
 | `src/menu_bar.c` | 136 | Top dropdown menu bar (`F9`) and User Menu (`F2`) |
 | `src/panel.c` | 650 | Directory loading (`load_directory`), sorting, file marking, directory comparison, temp panels |
 | `src/plugins.c` | 319 |  |
@@ -60,7 +60,7 @@
 | `FindResult` | `src/find.c:32-38` |
 | `FindCtx` | `src/find.c:40-58` |
 | `ScanUi` | `src/info_panel.c:51-56` |
-| `StartupOpts` | `src/main.c:807-834` |
+| `StartupOpts` | `src/main.c:809-838` |
 | `PluginItem` | `src/plugins.c:20-26` |
 | `TableRow` | `src/table_view.c:27-31` |
 | `TableState` | `src/table_view.c:33-74` |
@@ -153,8 +153,8 @@
 - **Key internal:** `mb_preview` (:134)
 
 ### `src/main.c`
-- **Public:** `ctrl_sock_handle` (:1266), `main` (:1386)
-- **Key internal:** `track_panel_dirs` (:300), `reload_panels_keep_cursor` (:661), `run_command_to_editor` (:677), `run_multiline_script` (:763), `ctrl_sock_cleanup` (:983), `ctrl_sock_init` (:988), `ctrl_sock_exec_legacy` (:1006), `ctrl_sock_exec_one` (:1177), `xc_sock_try` (:1308), `panels_calc_selected_size` (:1356), `panels_open_calculator` (:1374)
+- **Public:** `ctrl_sock_handle` (:1278), `main` (:1398)
+- **Key internal:** `track_panel_dirs` (:300), `reload_panels_keep_cursor` (:663), `run_command_to_editor` (:679), `run_multiline_script` (:765), `ctrl_sock_cleanup` (:995), `ctrl_sock_init` (:1000), `ctrl_sock_exec_legacy` (:1018), `ctrl_sock_exec_one` (:1189), `xc_sock_try` (:1320), `panels_calc_selected_size` (:1368), `panels_open_calculator` (:1386)
 
 ### `src/menu_bar.c`
 - **Public:** `ui_top_menu` (:39)

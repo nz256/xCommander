@@ -516,6 +516,8 @@ static KeyAction handle_mouse_event(InputEvent ev) {
 	int mx = ev.mouse_x, my = ev.mouse_y;
 	if (mx < 0 || my < 0 || mx >= width || my >= height) return ACT_NONE;
 
+	if (my == 0 && ev.action == ACT_MOUSE_LEFT) return ACT_F9;
+
 	if (my == height - 1 && ev.action == ACT_MOUSE_LEFT) {
 		int col_w = width / 12;
 		if (col_w < 3) col_w = 3;
@@ -814,6 +816,8 @@ typedef struct {
 	const char *view_file;
 	int view_mode;
 	int view_line;
+	const char *table_file;
+	int table_mode;
 	int dialog_mode;
 	const char *send_cmd;
 	int dialog_confirm;
@@ -842,6 +846,7 @@ static void print_cli_help(const char *prog) {
 	printf("Options:\n");
 	printf("  -e[LINE[:POS]] [FILE], --edit  Open FILE (or '-' for stdin) in built-in editor\n");
 	printf("  -v[LINE] [FILE], --view        Open FILE (or '-' for stdin) in built-in viewer\n");
+	printf("  -t [FILE], --table             Open FILE (or '-' for stdin) in table editor\n");
 	printf("      --calc, --rpn [--popup]    Open interactive ALG/RPN calculator (or compact window)\n");
 	printf("  -E, --eval EXPR                Evaluate math/RPN/string expression and print result\n");
 	printf("  -D, --dialog [msg|confirm|input|menu|form] ...    Show TUI dialog (outputs choice/text)\n");
@@ -964,6 +969,13 @@ static int parse_startup_args(int argc, char **argv, StartupOpts *opts) {
 			opts->edit_col = 1;
 			if (i + 1 < argc && (argv[i + 1][0] != '-' || argv[i + 1][1] == '\0')) {
 				opts->edit_file = argv[++i];
+			}
+			continue;
+		}
+		if (strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--table") == 0) {
+			opts->table_mode = 1;
+			if (i + 1 < argc && (argv[i + 1][0] != '-' || argv[i + 1][1] == '\0')) {
+				opts->table_file = argv[++i];
 			}
 			continue;
 		}
@@ -1425,6 +1437,7 @@ int main(int argc, char **argv) {
 	int dialog_stdin = (opts.dialog_mode && ((opts.dialog_arg1 && strcmp(opts.dialog_arg1, "-") == 0) || (opts.dialog_arg2 && strcmp(opts.dialog_arg2, "-") == 0)));
 	if ((opts.view_mode && opts.view_file && strcmp(opts.view_file, "-") == 0) ||
 	    (opts.edit_mode && opts.edit_file && strcmp(opts.edit_file, "-") == 0) ||
+	    (opts.table_mode && opts.table_file && strcmp(opts.table_file, "-") == 0) ||
 	    dialog_stdin) {
 		snprintf(pipe_tmp, sizeof(pipe_tmp), "/tmp/xc_pipe_XXXXXX");
 		int pfd = mkstemp(pipe_tmp);
@@ -1434,6 +1447,7 @@ int main(int argc, char **argv) {
 			close(pfd);
 			if (opts.view_mode) opts.view_file = pipe_tmp;
 			if (opts.edit_mode) opts.edit_file = pipe_tmp;
+			if (opts.table_mode) opts.table_file = pipe_tmp;
 			int tty_fd = open("/dev/tty", O_RDONLY);
 			if (tty_fd >= 0) { dup2(tty_fd, STDIN_FILENO); close(tty_fd); }
 		}
@@ -1489,7 +1503,7 @@ int main(int argc, char **argv) {
 				refresh();
 			}
 		}
-	} else if (opts.view_mode || opts.edit_mode) {
+	} else if (opts.view_mode || opts.edit_mode || opts.table_mode) {
 		bkgd(COLOR_PAIR(1));
 		refresh();
 		file_history_load();
@@ -1599,6 +1613,15 @@ int main(int argc, char **argv) {
 		int end_ln = opts.edit_line, end_cl = opts.edit_col;
 		ui_edit_file_ex(target_file, opts.edit_line, opts.edit_col, &end_ln, &end_cl);
 		if (pipe_tmp[0] == '\0') { file_history_add_entry(NULL, "Edit", end_ln, end_cl, target_file); file_history_save(); }
+		if (pipe_tmp[0] != '\0') unlink(pipe_tmp);
+		free(left_panel.files); free(right_panel.files);
+		input_restore_sane(); endwin(); input_restore_sane();
+		return 0;
+	}
+	if (opts.table_mode) {
+		const char *target_file = (opts.table_file && opts.table_file[0] != '\0') ? opts.table_file : "untitled.csv";
+		ui_table_file(target_file);
+		if (pipe_tmp[0] == '\0') { file_history_add_entry(NULL, "Table", 1, 1, target_file); file_history_save(); }
 		if (pipe_tmp[0] != '\0') unlink(pipe_tmp);
 		free(left_panel.files); free(right_panel.files);
 		input_restore_sane(); endwin(); input_restore_sane();
