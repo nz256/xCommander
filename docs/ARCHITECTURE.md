@@ -14,7 +14,7 @@
 | `src/cmdline.c` | 250 |  |
 | `src/editor.c` | 3381 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
 | `src/encoding.c` | 224 |  |
-| `src/exec.c` | 1867 | File operations (copy/move/delete/link/chmod/chown), archive browsing, `sudo` privilege helper |
+| `src/exec.c` | 1886 | File operations (copy/move/delete/link/chmod/chown), archive browsing, `sudo` privilege helper |
 | `src/find.c` | 498 | File & content search (`Alt+F7`), virtual Temp Panel integration |
 | `src/help.c` | 639 |  |
 | `src/info_panel.c` | 264 | Quick view (`Ctrl+Q`) and file/filesystem info panel (`Ctrl+I`) |
@@ -127,8 +127,8 @@
 - **Public:** `encoding_detect` (:34), `encoding_is_valid` (:65), `encoding_convert` (:74), `encoding_ui_select` (:147), `encoding_count_lossy` (:192)
 
 ### `src/exec.c`
-- **Public:** `create_and_edit_file` (:258), `make_directory` (:575), `trash_items` (:666), `delete_items` (:730), `wipe_items` (:920), `execute_system_command` (:1261), `view_file` (:1362), `edit_file` (:1368), `clipboard_copy` (:1400), `clipboard_paste_raw` (:1427), `clipboard_paste` (:1451), `clipboard_stage_files` (:1459), `clipboard_has_files` (:1500), `clipboard_paste_files` (:1514), `clipboard_paste_image` (:1557), `apply_command_to_items` (:1637), `make_link_items` (:1737), `delete_single_file_path` (:1841)
-- **Key internal:** `expand_far_macros` (:1603)
+- **Public:** `create_and_edit_file` (:277), `make_directory` (:594), `trash_items` (:685), `delete_items` (:749), `wipe_items` (:939), `execute_system_command` (:1280), `view_file` (:1381), `edit_file` (:1387), `clipboard_copy` (:1419), `clipboard_paste_raw` (:1446), `clipboard_paste` (:1470), `clipboard_stage_files` (:1478), `clipboard_has_files` (:1519), `clipboard_paste_files` (:1533), `clipboard_paste_image` (:1576), `apply_command_to_items` (:1656), `make_link_items` (:1756), `delete_single_file_path` (:1860)
+- **Key internal:** `expand_far_macros` (:1622)
 
 ### `src/find.c`
 - **Public:** `ui_find_files` (:317)

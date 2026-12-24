@@ -115,7 +115,22 @@ static int copy_single_file(const char *src_path, const char *dst_path, mode_t m
 
 static char g_copy_err[MAX_PATH + 128] = "";
 
+static int copy_recursive_raw(const char *src_path, const char *dst_path);
+
 static int copy_recursive(const char *src_path, const char *dst_path) {
+	g_copy_err[0] = '\0';
+	int rc = copy_recursive_raw(src_path, dst_path);
+	if (rc == -1 && (errno == EACCES || errno == EPERM)) {
+		if (g_prog && g_prog->win) { delwin(g_prog->win); g_prog->win = NULL; touchwin(stdscr); refresh(); }
+		if (sudo_run_argv((const char *const[]){"cp", "-a", "--", src_path, dst_path, NULL}) == 0) {
+			g_copy_err[0] = '\0';
+			return 0;
+		}
+	}
+	return rc;
+}
+
+static int copy_recursive_raw(const char *src_path, const char *dst_path) {
 	struct stat st;
 	if (lstat(src_path, &st) != 0) {
 		snprintf(g_copy_err, sizeof(g_copy_err), "%s: %s", src_path, strerror(errno));
@@ -165,7 +180,7 @@ static int copy_recursive(const char *src_path, const char *dst_path) {
 			snprintf(next_src, sizeof(next_src), "%s/%s", src_path, entry->d_name);
 			snprintf(next_dst, sizeof(next_dst), "%s/%s", dst_path, entry->d_name);
 
-			int rc = copy_recursive(next_src, next_dst);
+			int rc = copy_recursive_raw(next_src, next_dst);
 			if (rc != 0) {
 				closedir(d);
 				return rc;
@@ -240,7 +255,11 @@ static int move_single_path(const char *src_full, const char *dst_full) {
 			progress_update(g_prog, src_full, dst_full, sz, sz, 1);
 		}
 	} else {
-		if (errno == EXDEV) {
+		if (errno == EACCES || errno == EPERM) {
+			if (g_prog && g_prog->win) { delwin(g_prog->win); g_prog->win = NULL; touchwin(stdscr); refresh(); }
+			if (sudo_run_argv((const char *const[]){"mv", "--", src_full, dst_full, NULL}) == 0) return 0;
+			return -1;
+		} else if (errno == EXDEV) {
 			int cr = copy_recursive(src_full, dst_full);
 			if (cr == -2) return -2;
 			if (cr != 0) return -1;
@@ -419,7 +438,7 @@ static int copy_items_ex(const Panel *src_panel, const Panel *dst_panel, int inp
 		g_prog = NULL; progress_close(&prog);
 		if (cr == -2) return 1;
 		if (cr != 0) {
-			ui_message("Error", "Failed to copy item");
+			ui_message("Error", g_copy_err[0] ? g_copy_err : "Failed to copy item");
 			return -1;
 		}
 		return 1;
