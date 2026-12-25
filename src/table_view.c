@@ -452,7 +452,76 @@ static int tbl_import_office_or_json(const char *src_path, const char *ext, char
 	char chosen_sheet[256] = "";
 	if (is_sheet) {
 		char lcmd[MAX_PATH * 3 + 1024];
-		snprintf(lcmd, sizeof(lcmd), "python3 -c 'import sys,os,subprocess,zipfile,xml.etree.ElementTree as ET; p=sys.argv[1]; tmp=\"\";\nif not zipfile.is_zipfile(p): tmp=f\"/tmp/xc_probe_{os.getpid()}.xlsx\"; subprocess.run([\"ssconvert\",p,tmp],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); p=tmp\ntry:\n z=zipfile.ZipFile(p); names=z.namelist();\n if \"xl/workbook.xml\" in names: r=ET.fromstring(z.read(\"xl/workbook.xml\")); print(\"\\n\".join(e.attrib[\"name\"] for e in r.iter() if e.tag.endswith(\"}sheet\") and \"name\" in e.attrib))\n elif \"content.xml\" in names: r=ET.fromstring(z.read(\"content.xml\")); print(\"\\n\".join(v for e in r.iter() if e.tag.endswith(\"}table\") for k,v in e.attrib.items() if k.endswith(\"}name\")))\nfinally:\n if tmp and os.path.exists(tmp): os.remove(tmp)' \"%s\" 2>/dev/null", src_path);
+		{
+			char py_probe[64];
+			snprintf(py_probe, sizeof(py_probe), "/tmp/xc_sheets_%d.py", (int)getpid());
+			FILE *pf = fopen(py_probe, "w");
+			if (pf) {
+				fputs(
+					"import sys, os, re, subprocess, zipfile, xml.etree.ElementTree as ET\n"
+					"p = sys.argv[1]\n"
+					"def read_zip(zp):\n"
+					"    with zipfile.ZipFile(zp) as z:\n"
+					"        names = z.namelist()\n"
+					"        if 'xl/workbook.xml' in names:\n"
+					"            r = ET.fromstring(z.read('xl/workbook.xml'))\n"
+					"            return [e.attrib['name'] for e in r.iter() if e.tag.endswith('}sheet') and 'name' in e.attrib]\n"
+					"        if 'content.xml' in names:\n"
+					"            r = ET.fromstring(z.read('content.xml'))\n"
+					"            return [v for e in r.iter() if e.tag.endswith('}table') for k, v in e.attrib.items() if k.endswith('}name')]\n"
+					"    return []\n"
+					"sheets = []\n"
+					"if zipfile.is_zipfile(p):\n"
+					"    sheets = read_zip(p)\n"
+					"if not sheets:\n"
+					"    try:\n"
+					"        import xlrd\n"
+					"        wb = xlrd.open_workbook(p, on_demand=True)\n"
+					"        sheets = wb.sheet_names()\n"
+					"    except Exception:\n"
+					"        pass\n"
+					"if not sheets:\n"
+					"    tmp = f'/tmp/xc_probe_{os.getpid()}.xlsx'\n"
+					"    try:\n"
+					"        subprocess.run(['ssconvert', p, tmp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+					"        if os.path.exists(tmp) and zipfile.is_zipfile(tmp):\n"
+					"            sheets = read_zip(tmp)\n"
+					"    except Exception:\n"
+					"        pass\n"
+					"    finally:\n"
+					"        if os.path.exists(tmp): os.remove(tmp)\n"
+					"if not sheets:\n"
+					"    outdir = f'/tmp/xc_lo_probe_{os.getpid()}'\n"
+					"    os.makedirs(outdir, exist_ok=True)\n"
+					"    try:\n"
+					"        subprocess.run(['libreoffice', '--headless', '--convert-to', 'xlsx', '--outdir', outdir, p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+					"        for fn in os.listdir(outdir):\n"
+					"            fp = os.path.join(outdir, fn)\n"
+					"            if zipfile.is_zipfile(fp):\n"
+					"                sheets = read_zip(fp)\n"
+					"                break\n"
+					"    except Exception:\n"
+					"        pass\n"
+					"    finally:\n"
+					"        for fn in os.listdir(outdir):\n"
+					"            try: os.remove(os.path.join(outdir, fn))\n"
+					"            except Exception: pass\n"
+					"        try: os.rmdir(outdir)\n"
+					"        except Exception: pass\n"
+					"if not sheets:\n"
+					"    try:\n"
+					"        raw = open(p, 'rb').read(262144).decode('utf-8', errors='ignore')\n"
+					"        sheets = re.findall(r'<Worksheet[^>]+ss:Name=\"([^\"]+)\"', raw)\n"
+					"    except Exception:\n"
+					"        pass\n"
+					"if sheets:\n"
+					"    print('\\n'.join(sheets))\n",
+					pf
+				);
+				fclose(pf);
+			}
+			snprintf(lcmd, sizeof(lcmd), "python3 \"%s\" \"%s\" 2>/dev/null; rm -f \"%s\"", py_probe, src_path, py_probe);
+		}
 		FILE *pp = popen(lcmd, "r");
 		char *sheets[128]; int scnt = 0; char line[256];
 		while (pp && scnt < 128 && fgets(line, sizeof(line), pp)) {

@@ -443,8 +443,10 @@ void ui_help_topic(const char *topic_id) {
 		WINDOW *win = newwin(bh, bw, sy, sx); wbkgd(win, (chtype)g_ui_theme.win_bg);
 
 		int vis = bh - 5;
-		int *v_lines = malloc((size_t)(doc.line_count + 1) * sizeof(int));
-		int *v_topics = malloc((size_t)(doc.line_count + 1) * sizeof(int));
+		int max_disp = (doc.line_count + 1) * 12;
+		int *v_lines = malloc((size_t)max_disp * sizeof(int));
+		int *v_topics = malloc((size_t)max_disp * sizeof(int));
+		int *v_segs = malloc((size_t)max_disp * sizeof(int));
 		int v_total = 0;
 
 		if (filter[0]) {
@@ -452,13 +454,23 @@ void ui_help_topic(const char *topic_id) {
 				int st = doc.topics[t].start_line, en = st + doc.topics[t].line_count;
 				for (int l = st; l < en; l++) {
 					if (strcasestr_u8(doc.lines[l].text, filter) || strcasestr_u8(doc.topics[t].title, filter)) {
-						v_lines[v_total] = l; v_topics[v_total] = t; v_total++;
+						char segs[12][512];
+						int nseg = wrap_help_line(&doc.lines[l], bw - 5, segs, 12);
+						for (int sg = 0; sg < nseg && v_total < max_disp; sg++) {
+							v_lines[v_total] = l; v_topics[v_total] = t; v_segs[v_total] = sg; v_total++;
+						}
 					}
 				}
 			}
 		} else {
 			int st = doc.topics[cur_topic].start_line, en = st + doc.topics[cur_topic].line_count;
-			for (int l = st; l < en; l++) { v_lines[v_total] = l; v_topics[v_total] = cur_topic; v_total++; }
+			for (int l = st; l < en; l++) {
+				char segs[12][512];
+				int nseg = wrap_help_line(&doc.lines[l], bw - 5, segs, 12);
+				for (int sg = 0; sg < nseg && v_total < max_disp; sg++) {
+					v_lines[v_total] = l; v_topics[v_total] = cur_topic; v_segs[v_total] = sg; v_total++;
+				}
+			}
 		}
 
 		if (top > v_total - vis) top = (v_total > vis) ? (v_total - vis) : 0;
@@ -483,11 +495,12 @@ void ui_help_topic(const char *topic_id) {
 		wattrset(win, g_ui_theme.win_bg);
 
 		int scr_y = 2, scr_max = bh - 3;
-		for (int r = top; r < v_total && scr_y < scr_max; r++) {
+		for (int r = top; r < v_total && scr_y < scr_max; r++, scr_y++) {
 			HlpLine *hl = &doc.lines[v_lines[r]];
 			char segs[12][512];
 			int nseg = wrap_help_line(hl, bw - 5, segs, 12);
-			for (int sg = 0; sg < nseg && scr_y < scr_max; sg++, scr_y++) {
+			int sg = v_segs[r];
+			if (sg >= 0 && sg < nseg) {
 				draw_styled_text(win, scr_y, 2, bw - 4, segs[sg], hl->kind, (sg == 0) ? hl : NULL, act_tgt, act_link_row, r);
 			}
 		}
@@ -522,14 +535,14 @@ void ui_help_topic(const char *topic_id) {
 		else if (ev.action == ACT_MOUSE_WHEEL_DOWN) top += 3;
 		else if (ev.action == ACT_MOUSE_LEFT) {
 			int wy = ev.mouse_y - sy, wx = ev.mouse_x - sx;
-			if (wy < 0 || wy >= bh || wx < 0 || wx >= bw) { free(v_lines); free(v_topics); delwin(win); break; }
+			if (wy < 0 || wy >= bh || wx < 0 || wx >= bw) { free(v_lines); free(v_topics); free(v_segs); delwin(win); break; }
 			int bhit = ui_btns_hit_test(&brow, wy, wx);
 			if (bhit == 0) { help_toggle_lang(); need_reload = 1; }
 			else if (bhit == 1) { int pk = ui_help_topic_picker(&doc, cur_topic); if (pk >= 0) { cur_topic = pk; filter[0]=0; flen=0; top=0; } }
 			else if (bhit == 2 && hist_len > 0) { hist_len--; cur_topic = hist_topic[hist_len]; top = hist_top[hist_len]; filter[0]=0; flen=0; }
 			else if (bhit == 3) {
 				if (flen > 0) { filter[0]=0; flen=0; top=0; }
-				else { free(v_lines); free(v_topics); delwin(win); break; }
+				else { free(v_lines); free(v_topics); free(v_segs); delwin(win); break; }
 			}
 			if (wy >= 2 && wy < bh - 3 && top + wy - 2 < v_total) {
 				HlpLine *hl = &doc.lines[v_lines[top + wy - 2]];
@@ -553,7 +566,7 @@ void ui_help_topic(const char *topic_id) {
 		else if (ev.action == ACT_F7 || (!search_mode && ev.action == ACT_CHAR && ev.ch == '/')) search_mode = 1;
 		else if (ev.action == ACT_ESC || ev.action == ACT_F10) {
 			if (search_mode || filter[0]) { search_mode = 0; filter[0] = 0; flen = 0; top = 0; }
-			else { free(v_lines); free(v_topics); delwin(win); break; }
+			else { free(v_lines); free(v_topics); free(v_segs); delwin(win); break; }
 		}
 		else if (ev.action == ACT_BACKSPACE) {
 			if (flen > 0) {
@@ -597,7 +610,7 @@ void ui_help_topic(const char *topic_id) {
 			} else if (btn_focus == 2) {
 				if (hist_len > 0) { hist_len--; cur_topic = hist_topic[hist_len]; top = hist_top[hist_len]; filter[0] = 0; flen = 0; search_mode = 0; act_link_row = -1; }
 			} else if (btn_focus == 3) {
-				free(v_lines); free(v_topics); delwin(win); break;
+				free(v_lines); free(v_topics); free(v_segs); delwin(win); break;
 			}
 		}
 		else if (ev.action == ACT_LEFT) { btn_focus = (btn_focus + 3) % 4; }
@@ -620,7 +633,7 @@ void ui_help_topic(const char *topic_id) {
 		else if (ev.action == ACT_HOME) { top = 0; act_link_row = -1; }
 		else if (ev.action == ACT_END) { top = v_total; act_link_row = -1; }
 
-		free(v_lines); free(v_topics); delwin(win);
+		free(v_lines); free(v_topics); free(v_segs); delwin(win);
 		if (need_reload) {
 			hlp_doc_free(&doc);
 			if (resolve_hlp_file(help_get_lang(), path, sizeof(path)) && hlp_doc_load(&doc, path)) {
