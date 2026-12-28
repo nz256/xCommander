@@ -2310,6 +2310,21 @@ static void ed_move_word_right(EditorState *ed) {
 	while (ed->cur_x < ln->len && !ed_is_word_ch(ln->text[ed->cur_x])) ed->cur_x++;
 }
 
+static void ed_sel_word_right(EditorState *ed) {
+	const EditorLine *ln = &ed->lines[ed->cur_y];
+	if (ed->cur_x >= ln->len) {
+		if (ed->cur_y + 1 < ed->line_count) {
+			ed->cur_y++;
+			ed->cur_x = 0;
+		}
+		return;
+	}
+	if (!ed_is_word_ch(ln->text[ed->cur_x])) {
+		while (ed->cur_x < ln->len && !ed_is_word_ch(ln->text[ed->cur_x])) ed->cur_x++;
+	}
+	while (ed->cur_x < ln->len && ed_is_word_ch(ln->text[ed->cur_x])) ed->cur_x++;
+}
+
 static void ed_calc_action(EditorState *ed, int interactive) {
 	char *sel = NULL;
 	int had_sel = 0;
@@ -3220,7 +3235,7 @@ int ui_edit_file_switch(const char *filepath, int start_line, int start_col, cha
 			ed_move_word_left(&ed);
 			ed_update_sel(&ed, old_y, old_x);
 		} else if (ev.action == ACT_WORD_SEL_RIGHT) {
-			ed_move_word_right(&ed);
+			ed_sel_word_right(&ed);
 			ed_update_sel(&ed, old_y, old_x);
 		} else if (ev.action == ACT_SHIFT_HOME) {
 			ed.cur_x = 0;

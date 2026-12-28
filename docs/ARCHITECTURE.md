@@ -12,7 +12,7 @@
 | `src/calc.c` | 650 |  |
 | `src/calc_str.c` | 235 |  |
 | `src/cmdline.c` | 250 |  |
-| `src/editor.c` | 3381 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
+| `src/editor.c` | 3396 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
 | `src/encoding.c` | 224 |  |
 | `src/exec.c` | 1886 | File operations (copy/move/delete/link/chmod/chown), archive browsing, `sudo` privilege helper |
 | `src/find.c` | 498 | File & content search (`Alt+F7`), virtual Temp Panel integration |
@@ -120,8 +120,8 @@
 - **Public:** `cmdline_init` (:24), `cmdline_clear` (:28), `cmdline_set_text` (:39), `cmdline_get_utf8` (:52), `cmdline_insert_wstr` (:81), `cmdline_insert_path` (:94), `cmdline_insert_filename` (:111), `cmdline_copy` (:131), `cmdline_cut` (:160), `cmdline_paste` (:167), `cmdline_handle_edit_key` (:196)
 
 ### `src/editor.c`
-- **Public:** `ui_edit_file` (:2409), `ui_edit_file_at` (:2413), `ed_sock_handle_cmd` (:2495), `ui_edit_file_switch` (:2628), `ui_edit_file_ex` (:3327), `ed_regex_replace_utf8` (:3343)
-- **Key internal:** `ed_macro_play_step` (:663), `ed_macro_rec_step` (:673), `ed_macros_get_path` (:681), `ed_macros_save` (:692), `ed_macros_load` (:709), `ed_macro_is_recordable` (:747), `ed_macro_prompt_key` (:754), `ed_macro_key_name` (:798), `ed_macro_preview` (:815), `ed_macro_manager` (:877), `ed_draw_bars` (:1004), `ed_draw` (:1255), `ed_b64_encode` (:2425), `ed_b64_val` (:2441), `ed_b64_decode` (:2450)
+- **Public:** `ui_edit_file` (:2424), `ui_edit_file_at` (:2428), `ed_sock_handle_cmd` (:2510), `ui_edit_file_switch` (:2643), `ui_edit_file_ex` (:3342), `ed_regex_replace_utf8` (:3358)
+- **Key internal:** `ed_macro_play_step` (:663), `ed_macro_rec_step` (:673), `ed_macros_get_path` (:681), `ed_macros_save` (:692), `ed_macros_load` (:709), `ed_macro_is_recordable` (:747), `ed_macro_prompt_key` (:754), `ed_macro_key_name` (:798), `ed_macro_preview` (:815), `ed_macro_manager` (:877), `ed_draw_bars` (:1004), `ed_draw` (:1255), `ed_b64_encode` (:2440), `ed_b64_val` (:2456), `ed_b64_decode` (:2465)
 
 ### `src/encoding.c`
 - **Public:** `encoding_detect` (:34), `encoding_is_valid` (:65), `encoding_convert` (:74), `encoding_ui_select` (:147), `encoding_count_lossy` (:192)
