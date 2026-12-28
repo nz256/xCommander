@@ -1919,6 +1919,8 @@ int main(int argc, char **argv) {
 			continue;
 		}
 		if (ev.action == ACT_ALT_F10 || ev.action == ACT_CTRL_D) {
+			int was_term = terminal_mode;
+			if (was_term) { reset_prog_mode(); input_set_mouse(1); refresh(); }
 			char picked_dir[MAX_PATH] = "";
 			int prev_dcnt = dir_history_count;
 			int dres = ui_dir_history(dir_history, &dir_history_count, picked_dir, sizeof(picked_dir));
@@ -1940,10 +1942,13 @@ int main(int argc, char **argv) {
 				else snprintf(qpath, sizeof(qpath), "%s ", picked_dir);
 				wchar_t wqpath[MAX_PATH + 16]; if (mbstowcs(wqpath, qpath, MAX_PATH + 15) != (size_t)-1) cmdline_insert_wstr(wqpath);
 			}
-			if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt(cmd_wbuf);
+			if (was_term) { endwin(); input_enable_raw(); input_set_mouse(0); }
+			if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt_ex(cmd_wbuf, 1);
 			continue;
 		}
 		if (ev.action == ACT_ALT_F8 || ev.action == ACT_CTRL_H) {
+			int was_term = terminal_mode;
+			if (was_term) { reset_prog_mode(); input_set_mouse(1); refresh(); }
 			char picked_cmd[MAX_CMD] = "";
 			char picked_dir[MAX_PATH] = "";
 			int prev_cnt = history_count;
@@ -1951,10 +1956,10 @@ int main(int argc, char **argv) {
 			if (history_count != prev_cnt) {
 				history_idx = history_count;
 				sudo_clear_cache();
-	history_save();
+				history_save();
 			}
 			if (hres == 1 && picked_cmd[0] != '\0') {
-				if (terminal_mode) { printf("\r\n"); fflush(stdout); }
+				if (was_term) { endwin(); input_enable_raw(); input_set_mouse(0); printf("\r\n"); fflush(stdout); }
 				history_add(picked_cmd);
 				history_save();
 				if (ui_try_builtin_dialog_cmd(picked_cmd)) {
@@ -1968,8 +1973,9 @@ int main(int argc, char **argv) {
 				cmdline_clear();
 				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt_ex(cmd_wbuf, 1);
 			} else if (hres == 2 && picked_cmd[0] != '\0') {
+				if (was_term) { endwin(); input_enable_raw(); input_set_mouse(0); }
 				cmdline_set_text(picked_cmd);
-				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt(cmd_wbuf);
+				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt_ex(cmd_wbuf, 1);
 			} else if (hres == 3) {
 				if (picked_dir[0] != '\0' && access(picked_dir, R_OK | X_OK) == 0) {
 					quick_search_reset();
@@ -1979,9 +1985,11 @@ int main(int argc, char **argv) {
 				} else {
 					ui_message("Jump", "Saved directory no longer exists");
 				}
+				if (was_term) { endwin(); input_enable_raw(); input_set_mouse(0); }
 				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt_ex(cmd_wbuf, 1);
 			} else {
-				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt(cmd_wbuf);
+				if (was_term) { endwin(); input_enable_raw(); input_set_mouse(0); }
+				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt_ex(cmd_wbuf, 1);
 			}
 			continue;
 		}
