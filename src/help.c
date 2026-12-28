@@ -73,8 +73,8 @@ static int resolve_hlp_file(const char *lang, char *out, size_t out_sz) {
 		if (sl) { *sl = 0; snprintf(out, out_sz, "%s/help/%s.hlp", exe, lang); if (!access(out, R_OK)) return 1; }
 	}
 	snprintf(out, out_sz, "help/%s.hlp", lang); if (!access(out, R_OK)) return 1;
-	snprintf(out, out_sz, "/usr/local/share/xcommander/help/%s.hlp", lang); if (!access(out, R_OK)) return 1;
-	snprintf(out, out_sz, "/usr/share/xcommander/help/%s.hlp", lang); if (!access(out, R_OK)) return 1;
+	snprintf(out, out_sz, "/usr/local/share/xc/help/%s.hlp", lang); if (!access(out, R_OK)) return 1;
+	snprintf(out, out_sz, "/usr/share/xc/help/%s.hlp", lang); if (!access(out, R_OK)) return 1;
 	return 0;
 }
 
@@ -422,7 +422,7 @@ void ui_help_topic(const char *topic_id) {
 		if (!strcmp(lang, "en") || !resolve_hlp_file("en", path, sizeof(path)) || !hlp_doc_load(&doc, path)) {
 			const char *fb[] = {
 				"xCommander Help file not found.",
-				"Expected: help/en.hlp or /usr/local/share/xcommander/help/en.hlp",
+				"Expected: help/en.hlp or /usr/local/share/xc/help/en.hlp",
 				"Run 'python3 tools/md2hlp.py' to generate help files."
 			};
 			ui_show_help_lines("Help (F1)", fb, 3);
