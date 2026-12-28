@@ -1384,6 +1384,8 @@ static double panels_calc_selected_size(void) {
 }
 
 static void panels_open_calculator(void) {
+	int was_term = terminal_mode;
+	if (was_term) { reset_prog_mode(); input_set_mouse(1); refresh(); }
 	CalcContext *ctx = calc_global_ctx();
 	ctx->var_size = panels_calc_selected_size();
 	char hint[128], s_sz[64];
@@ -1393,6 +1395,7 @@ static void panels_open_calculator(void) {
 	if (ui_calc_dialog("", hint, out, sizeof(out)) && out[0]) {
 		wchar_t wout[128] = {0}; mbstowcs(wout, out, 127); cmdline_insert_wstr(wout);
 	}
+	if (was_term) { endwin(); input_enable_raw(); input_set_mouse(0); }
 }
 
 int main(int argc, char **argv) {
@@ -2208,6 +2211,11 @@ int main(int argc, char **argv) {
 			if (ed_res == 2) { history_idx = history_count; cmd_suggest_dismissed = 0; cmd_suggest_sel = -1; }
 			if (cmd_len == 0) cmd_suggest_reset();
 			if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt(cmd_wbuf);
+			continue;
+		}
+		if (ev.action == ACT_CTRL_ALT_C) {
+			panels_open_calculator();
+			if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt_ex(cmd_wbuf, 1);
 			continue;
 		}
 		if (terminal_mode) {

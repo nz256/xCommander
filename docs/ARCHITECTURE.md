@@ -21,7 +21,7 @@
 | `src/input.c` | 633 | Raw terminal input, Kitty keyboard protocol (`CSI u`), mouse & modifier tracking, macro recording/playback hooks |
 | `src/kitty_gfx.c` | 351 | Native Kitty graphics protocol rendering (`PNG`, `JPG`, `WebP`, `PPM`/`PAM`) |
 | `src/macro.c` | 267 |  |
-| `src/main.c` | 2691 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
+| `src/main.c` | 2699 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
 | `src/menu_bar.c` | 136 | Top dropdown menu bar (`F9`) and User Menu (`F2`) |
 | `src/panel.c` | 650 | Directory loading (`load_directory`), sorting, file marking, directory comparison, temp panels |
 | `src/plugins.c` | 319 |  |
@@ -153,7 +153,7 @@
 - **Key internal:** `mb_preview` (:134)
 
 ### `src/main.c`
-- **Public:** `ctrl_sock_handle` (:1278), `main` (:1398)
+- **Public:** `ctrl_sock_handle` (:1278), `main` (:1401)
 - **Key internal:** `track_panel_dirs` (:300), `reload_panels_keep_cursor` (:663), `run_command_to_editor` (:679), `run_multiline_script` (:765), `ctrl_sock_cleanup` (:995), `ctrl_sock_init` (:1000), `ctrl_sock_exec_legacy` (:1018), `ctrl_sock_exec_one` (:1189), `xc_sock_try` (:1320), `panels_calc_selected_size` (:1368), `panels_open_calculator` (:1386)
 
 ### `src/menu_bar.c`
