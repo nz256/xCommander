@@ -1796,6 +1796,7 @@ int main(int argc, char **argv) {
 			continue;
 		}
 		if (ev.action == ACT_CTRL_O) {
+			cmd_suggest_sel = -1;
 			terminal_mode = !terminal_mode;
 			if (terminal_mode) {
 				def_prog_mode(); endwin(); input_enable_raw(); if (terminal_mode) input_set_mouse(0); input_set_mouse(0);
@@ -2066,8 +2067,8 @@ int main(int argc, char **argv) {
 			}
 		}
 		if (ev.action == ACT_INSERT_NAME) { cmdline_insert_filename(active_panel); if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt(cmd_wbuf); continue; }
-		int is_hist_prev = (ev.action == ACT_CTRL_E) || (terminal_mode && ev.action == ACT_UP);
-		int is_hist_next = (ev.action == ACT_CTRL_X) || (terminal_mode && ev.action == ACT_DOWN);
+		int is_hist_prev = (ev.action == ACT_CTRL_E) || (terminal_mode && cmd_suggest_count == 0 && ev.action == ACT_UP);
+		int is_hist_next = (ev.action == ACT_CTRL_X) || (terminal_mode && cmd_suggest_count == 0 && ev.action == ACT_DOWN);
 		if (is_hist_prev || is_hist_next) {
 			if (history_count > 0) {
 				if (is_hist_prev && history_idx > 0) history_idx--;
@@ -2091,7 +2092,7 @@ int main(int argc, char **argv) {
 			continue;
 		}
 		if (cmd_len > 0 && ev.action == ACT_ENTER) {
-			if (terminal_mode) { printf("\r\n"); fflush(stdout); }
+			if (terminal_mode) { cmd_suggest_reset(); printf("\033[J\r\n"); fflush(stdout); }
 			char full_cmd[CMD_MAX_LEN];
 			cmdline_get_utf8(full_cmd, sizeof(full_cmd));
 			if (strcmp(full_cmd, "exit") == 0 || strcmp(full_cmd, "quit") == 0) {
@@ -2149,31 +2150,44 @@ int main(int argc, char **argv) {
 			refresh();
 			continue;
 		}
-		if (!terminal_mode && cmd_suggest_count > 0) {
+		if (cmd_suggest_count > 0) {
 			if (ev.action == ACT_ESC) {
 				cmd_suggest_dismissed = 1;
 				cmd_suggest_count = 0;
 				cmd_suggest_sel = -1;
-				draw_screen(); sync_refresh();
+				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt(cmd_wbuf);
 				continue;
 			}
 			if (ev.action == ACT_UP) {
-				if (cmd_suggest_sel < 0) cmd_suggest_sel = (cmd_suggest_count > 1) ? (cmd_suggest_count - 2) : 0;
-				else cmd_suggest_sel = (cmd_suggest_sel > 0) ? (cmd_suggest_sel - 1) : (cmd_suggest_count - 1);
-				draw_screen(); sync_refresh();
+				if (terminal_mode) {
+					if (cmd_suggest_sel <= 0) cmd_suggest_sel = cmd_suggest_count - 1;
+					else cmd_suggest_sel = cmd_suggest_sel - 1;
+					print_term_prompt(cmd_wbuf);
+				} else {
+					if (cmd_suggest_sel < 0) cmd_suggest_sel = (cmd_suggest_count > 1) ? (cmd_suggest_count - 2) : 0;
+					else cmd_suggest_sel = (cmd_suggest_sel > 0) ? (cmd_suggest_sel - 1) : (cmd_suggest_count - 1);
+					draw_screen(); sync_refresh();
+				}
 				continue;
 			}
 			if (ev.action == ACT_DOWN) {
-				if (cmd_suggest_sel < 0) cmd_suggest_sel = 0;
-				else cmd_suggest_sel = (cmd_suggest_sel + 1) % cmd_suggest_count;
-				draw_screen(); sync_refresh();
+				if (terminal_mode) {
+					if (cmd_suggest_sel < 0) cmd_suggest_sel = (cmd_suggest_count > 1) ? 1 : 0;
+					else cmd_suggest_sel = (cmd_suggest_sel + 1) % cmd_suggest_count;
+					print_term_prompt(cmd_wbuf);
+				} else {
+					if (cmd_suggest_sel < 0) cmd_suggest_sel = 0;
+					else cmd_suggest_sel = (cmd_suggest_sel + 1) % cmd_suggest_count;
+					draw_screen(); sync_refresh();
+				}
 				continue;
 			}
 			if (ev.action == ACT_RIGHT && cmd_pos == cmd_len) {
-				int pick = (cmd_suggest_sel >= 0 && cmd_suggest_sel < cmd_suggest_count) ? cmd_suggest_sel : (cmd_suggest_count - 1);
+				int def_pick = terminal_mode ? 0 : (cmd_suggest_count - 1);
+				int pick = (cmd_suggest_sel >= 0 && cmd_suggest_sel < cmd_suggest_count) ? cmd_suggest_sel : def_pick;
 				cmdline_set_text(cmd_history[cmd_suggest_idx[pick]].cmd);
 				cmd_suggest_reset();
-				draw_screen(); sync_refresh();
+				if (!terminal_mode) { draw_screen(); sync_refresh(); } else print_term_prompt(cmd_wbuf);
 				continue;
 			}
 			if (ev.action == ACT_ENTER && cmd_suggest_sel >= 0 && cmd_suggest_sel < cmd_suggest_count) {

@@ -5311,19 +5311,36 @@ static int visible_cols_ansi(const char *str) {
 	return (cols >= 0) ? cols : (int)wl;
 }
 
+static void term_print_clipped_utf8(const char *s, int max_cols) {
+	if (!s || max_cols <= 0) return;
+	wchar_t wb[2048];
+	size_t wn = mbstowcs(wb, s, 2047);
+	if (wn == (size_t)-1) { printf("%.*s", max_cols, s); return; }
+	wb[wn] = L'\0';
+	int used = 0; size_t take = 0;
+	while (take < wn) {
+		int cw = wcwidth(wb[take]); if (cw < 0) cw = 1;
+		if (used + cw > max_cols) break;
+		used += cw; take++;
+	}
+	wb[take] = L'\0';
+	char out[8192];
+	if (wcstombs(out, wb, sizeof(out)) != (size_t)-1) printf("%s", out);
+	for (int pad = used; pad < max_cols; pad++) putchar(' ');
+}
+
 void print_term_prompt_ex(const wchar_t *wcmd, int with_header) {
 	static int prev_cur_row = 0;
 	if (with_header) prev_cur_row = 0;
 
 	struct winsize ws;
-	int term_cols = 80;
-	if (ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) {
-		term_cols = ws.ws_col;
+	int term_cols = 80, term_rows = 24;
+	if (ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0) {
+		if (ws.ws_col > 0) term_cols = ws.ws_col;
+		if (ws.ws_row > 0) term_rows = ws.ws_row;
 	}
 
-	if (!with_header && prev_cur_row > 0) {
-		printf("\033[%dA", prev_cur_row);
-	}
+	if (!with_header && prev_cur_row > 0) printf("\033[%dA", prev_cur_row);
 
 	const char *path = (active_panel && *active_panel->current_path) ? active_panel->current_path : ".";
 	char prompt_str[MAX_PATH + 256];
@@ -5343,29 +5360,21 @@ void print_term_prompt_ex(const wchar_t *wcmd, int with_header) {
 	printf("\r\033[J%s", prompt_line);
 
 	char full_utf[16384] = "";
-	if (wcmd) {
-		wcstombs(full_utf, wcmd, sizeof(full_utf) - 1);
-		full_utf[sizeof(full_utf) - 1] = '\0';
-	} else {
-		snprintf(full_utf, sizeof(full_utf), "%s", cmd_buffer);
-	}
+	if (wcmd) { wcstombs(full_utf, wcmd, sizeof(full_utf) - 1); full_utf[sizeof(full_utf) - 1] = '\0'; }
+	else snprintf(full_utf, sizeof(full_utf), "%s", cmd_buffer);
 
 	if (wcmd && cmd_sel_start >= 0 && cmd_sel_end > cmd_sel_start && cmd_sel_end <= cmd_len) {
-		wchar_t part[16384];
-		char utf[16384];
+		wchar_t part[16384]; char utf[16384];
 		if (cmd_sel_start > 0) {
-			wmemcpy(part, wcmd, (size_t)cmd_sel_start);
-			part[cmd_sel_start] = L'\0';
+			wmemcpy(part, wcmd, (size_t)cmd_sel_start); part[cmd_sel_start] = L'\0';
 			if (wcstombs(utf, part, sizeof(utf)) != (size_t)-1) printf("%s", utf);
 		}
 		int slen = cmd_sel_end - cmd_sel_start;
-		wmemcpy(part, wcmd + cmd_sel_start, (size_t)slen);
-		part[slen] = L'\0';
+		wmemcpy(part, wcmd + cmd_sel_start, (size_t)slen); part[slen] = L'\0';
 		if (wcstombs(utf, part, sizeof(utf)) != (size_t)-1) printf("\033[7m%s\033[27m", utf);
 		if (cmd_len > cmd_sel_end) {
 			int rlen = cmd_len - cmd_sel_end;
-			wmemcpy(part, wcmd + cmd_sel_end, (size_t)rlen);
-			part[rlen] = L'\0';
+			wmemcpy(part, wcmd + cmd_sel_end, (size_t)rlen); part[rlen] = L'\0';
 			if (wcstombs(utf, part, sizeof(utf)) != (size_t)-1) printf("%s", utf);
 		}
 	} else {
@@ -5382,17 +5391,69 @@ void print_term_prompt_ex(const wchar_t *wcmd, int with_header) {
 	int cur_row = cur_cols / term_cols;
 	int cur_col = cur_cols % term_cols;
 
-	if (total_cols > 0 && (total_cols % term_cols) == 0) {
-		printf(" \b");
-	}
-	if (end_row > cur_row) {
-		printf("\033[%dA", end_row - cur_row);
-	}
-	printf("\r");
-	if (cur_col > 0) {
-		printf("\033[%dC", cur_col);
-	}
+	if (total_cols > 0 && (total_cols % term_cols) == 0) printf(" \b");
 
+	int max_sug = (term_rows > 4) ? (term_rows - 4) : 1;
+	if (max_sug > 6) max_sug = 6;
+	if (max_sug > CMD_SUGGEST_MAX) max_sug = CMD_SUGGEST_MAX;
+
+	if (wcmd && !with_header && cmd_len > 0 && !cmd_suggest_dismissed && history_count > 0 && term_cols >= 24 && term_rows >= 6) {
+		size_t blen = strlen(full_utf);
+		int fcnt = 0;
+		for (int i = history_count - 1; i >= 0 && fcnt < max_sug; i--) {
+			const char *c = cmd_history[i].cmd;
+			if (strncmp(c, full_utf, blen) == 0 && strcmp(c, full_utf) != 0) {
+				int dup = 0;
+				for (int k = 0; k < fcnt; k++) if (strcmp(cmd_history[cmd_suggest_idx[k]].cmd, c) == 0) { dup = 1; break; }
+				if (!dup) cmd_suggest_idx[fcnt++] = i;
+			}
+		}
+		cmd_suggest_count = fcnt;
+		if (cmd_suggest_sel >= fcnt) cmd_suggest_sel = fcnt - 1;
+
+		if (fcnt > 0) {
+			int active_idx = (cmd_suggest_sel >= 0 && cmd_suggest_sel < fcnt) ? cmd_suggest_sel : 0;
+			const char *best = cmd_history[cmd_suggest_idx[active_idx]].cmd;
+			if (cmd_pos == cmd_len && cmd_sel_start < 0 && strlen(best) > blen) {
+				int avail = (total_cols > 0 && (total_cols % term_cols) == 0) ? 0 : (term_cols - (total_cols % term_cols) - 1);
+				if (avail > 0) {
+					wchar_t wt[2048]; size_t wn = mbstowcs(wt, best + blen, 2047);
+					if (wn != (size_t)-1 && wn > 0) {
+						int u = 0; size_t tk = 0;
+						while (tk < wn) { int cw = wcwidth(wt[tk]); if (cw < 0) cw = 1; if (u + cw > avail) break; u += cw; tk++; }
+						if (tk > 0) { wt[tk] = L'\0'; char ot[8192]; if (wcstombs(ot, wt, sizeof(ot)) != (size_t)-1) printf("\033[90m%s\033[0m", ot); }
+					}
+				}
+			}
+			int max_c = 28;
+			for (int i = 0; i < fcnt; i++) { int cols = visible_cols_ansi(cmd_history[cmd_suggest_idx[i]].cmd); if (cols > max_c) max_c = cols; }
+			int bw = max_c + 4;
+			if (bw > term_cols - 2) bw = term_cols - 2;
+			if (bw < 20) bw = 20;
+			int sx = pcols; if (sx + bw > term_cols) sx = term_cols - bw; if (sx < 0) sx = 0;
+			char pad[512]; int sp = (sx < 511) ? sx : 511; memset(pad, ' ', (size_t)sp); pad[sp] = '\0';
+
+			printf("\r\n%s\033[36m┌", pad);
+			const char *hdr = " History (Right: fill) "; int hlen = (int)strlen(hdr);
+			if (bw - 2 > hlen + 2) { printf("─%s", hdr); for (int x = 1 + hlen; x < bw - 2; x++) printf("─"); }
+			else { for (int x = 0; x < bw - 2; x++) printf("─"); }
+			printf("┐\033[0m");
+
+			for (int i = 0; i < fcnt; i++) {
+				int is_hl = (i == active_idx);
+				printf("\r\n%s\033[36m│\033[0m%s", pad, is_hl ? "\033[7m " : " ");
+				term_print_clipped_utf8(cmd_history[cmd_suggest_idx[i]].cmd, bw - 4);
+				printf("%s\033[36m│\033[0m", is_hl ? " \033[27m" : " ");
+			}
+			printf("\r\n%s\033[36m└", pad);
+			for (int x = 0; x < bw - 2; x++) printf("─");
+			printf("┘\033[0m\033[%dA", fcnt + 2);
+		}
+	} else { cmd_suggest_count = 0; cmd_suggest_sel = -1; }
+
+	if (end_row > cur_row) printf("\033[%dA", end_row - cur_row);
+	printf("\r");
+	if (cur_col > 0) printf("\033[%dC", cur_col);
 	prev_cur_row = cur_row;
 	fflush(stdout);
 }

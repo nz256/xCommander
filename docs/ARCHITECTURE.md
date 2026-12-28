@@ -11,7 +11,7 @@
 | `src/batch_rename.c` | 444 |  |
 | `src/calc.c` | 650 |  |
 | `src/calc_str.c` | 235 |  |
-| `src/cmdline.c` | 250 |  |
+| `src/cmdline.c` | 258 |  |
 | `src/editor.c` | 3396 | Built-in TUI editor (`F4`), syntax highlighting, undo/redo, macros (`Ctrl+.`/`Ctrl+M`), editor IPC (`ed.*`) |
 | `src/encoding.c` | 224 |  |
 | `src/exec.c` | 1886 | File operations (copy/move/delete/link/chmod/chown), archive browsing, `sudo` privilege helper |
@@ -21,16 +21,16 @@
 | `src/input.c` | 633 | Raw terminal input, Kitty keyboard protocol (`CSI u`), mouse & modifier tracking, macro recording/playback hooks |
 | `src/kitty_gfx.c` | 351 | Native Kitty graphics protocol rendering (`PNG`, `JPG`, `WebP`, `PPM`/`PAM`) |
 | `src/macro.c` | 267 |  |
-| `src/main.c` | 2669 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
+| `src/main.c` | 2683 | Entry point, main event loop, CLI flags, IPC socket v1/v2 (`ctrl_sock_handle`), command execution |
 | `src/menu_bar.c` | 136 | Top dropdown menu bar (`F9`) and User Menu (`F2`) |
 | `src/panel.c` | 650 | Directory loading (`load_directory`), sorting, file marking, directory comparison, temp panels |
 | `src/plugins.c` | 319 |  |
 | `src/progress.c` | 166 | Live two-bar progress dialogs with speed (`MB/s`), `ETA`, and `Esc` cancel |
 | `src/sudo_helper.c` | 178 | Privileged background helper for root file operations and editor saving |
 | `src/table_view.c` | 2149 |  |
-| `src/ui.c` | 5398 | Panels rendering (`draw_panel`), themes & colors, dialogs (`:dialog`), help screens, plugins menu (`F11`) |
+| `src/ui.c` | 5459 | Panels rendering (`draw_panel`), themes & colors, dialogs (`:dialog`), help screens, plugins menu (`F11`) |
 | `src/viewer.c` | 969 | Built-in file viewer (`F3`), text/hex modes, Kitty graphics image preview, `F6` switch to editor |
-| `src/widgets.c` | 321 | Reusable TUI widgets (`UiTextField`, `UiButtonRow`, `UiList`, theme struct) |
+| `src/widgets.c` | 329 | Reusable TUI widgets (`UiTextField`, `UiButtonRow`, `UiList`, theme struct) |
 
 ## 2. Core Data Structures
 
@@ -117,7 +117,7 @@
 - **Public:** `calc_str_arg` (:58), `calc_eval_str` (:213)
 
 ### `src/cmdline.c`
-- **Public:** `cmdline_init` (:24), `cmdline_clear` (:28), `cmdline_set_text` (:39), `cmdline_get_utf8` (:52), `cmdline_insert_wstr` (:81), `cmdline_insert_path` (:94), `cmdline_insert_filename` (:111), `cmdline_copy` (:131), `cmdline_cut` (:160), `cmdline_paste` (:167), `cmdline_handle_edit_key` (:196)
+- **Public:** `cmdline_init` (:24), `cmdline_clear` (:28), `cmdline_set_text` (:39), `cmdline_get_utf8` (:52), `cmdline_insert_wstr` (:81), `cmdline_insert_path` (:94), `cmdline_insert_filename` (:111), `cmdline_copy` (:131), `cmdline_cut` (:160), `cmdline_paste` (:167), `cmdline_handle_edit_key` (:204)
 
 ### `src/editor.c`
 - **Public:** `ui_edit_file` (:2424), `ui_edit_file_at` (:2428), `ed_sock_handle_cmd` (:2510), `ui_edit_file_switch` (:2643), `ui_edit_file_ex` (:3342), `ed_regex_replace_utf8` (:3358)
@@ -180,7 +180,7 @@
 - **Key internal:** `tbl_init_new_dialog` (:302), `tbl_draw` (:1077), `tbl_bg_redraw` (:1489), `tbl_goto_dialog` (:1560)
 
 ### `src/ui.c`
-- **Public:** `ui_toggle_auto_colorize` (:57), `draw_win_box` (:112), `mvwprint_utf8` (:129), `ui_apply_bg_color` (:285), `draw_fkey_bar` (:331), `draw_panel` (:452), `cmd_suggest_reset` (:682), `ui_set_status_toast` (:770), `ui_clear_expired_toast` (:781), `ui_draw_status_toast` (:786), `draw_screen` (:818), `ui_confirm` (:876), `ui_message` (:930), `ui_dialog_box_overlay` (:970), `ui_dialog_box` (:977), `ui_dialog_show` (:981), `ui_dialog_image` (:1166), `ui_dialog_buttons` (:1302), `ui_dialog_menu` (:1424), `ui_dialog_menu_at` (:1428), `ui_dialog_input` (:1580), `ui_dialog_run_form` (:1875), `ui_try_builtin_dialog_cmd` (:2205), `ui_input` (:2468), `ui_input_hist` (:2472), `ui_input_narrow` (:2476), `ui_input_path` (:2762), `ui_input_newfile` (:2766), `ui_show_help_lines` (:2770), `ui_try_file_assoc` (:3153), `ui_file_assoc_menu` (:3212), `ui_user_menu` (:3240), `ui_multiline_paste` (:3428), `ui_drive_menu` (:3583), `ui_search_dialog` (:4070), `ui_replace_dialog` (:4144), `ui_overwrite_prompt` (:4226), `ui_replace_prompt` (:4291), `ml_history_add` (:4354), `ui_cmd_history` (:4422), `ui_dir_history` (:4594), `ui_file_history` (:4756), `ui_multiline_history` (:4937), `ui_confirm_cancel` (:5121), `print_term_prompt_ex` (:5314)
+- **Public:** `ui_toggle_auto_colorize` (:57), `draw_win_box` (:112), `mvwprint_utf8` (:129), `ui_apply_bg_color` (:285), `draw_fkey_bar` (:331), `draw_panel` (:452), `cmd_suggest_reset` (:682), `ui_set_status_toast` (:770), `ui_clear_expired_toast` (:781), `ui_draw_status_toast` (:786), `draw_screen` (:818), `ui_confirm` (:876), `ui_message` (:930), `ui_dialog_box_overlay` (:970), `ui_dialog_box` (:977), `ui_dialog_show` (:981), `ui_dialog_image` (:1166), `ui_dialog_buttons` (:1302), `ui_dialog_menu` (:1424), `ui_dialog_menu_at` (:1428), `ui_dialog_input` (:1580), `ui_dialog_run_form` (:1875), `ui_try_builtin_dialog_cmd` (:2205), `ui_input` (:2468), `ui_input_hist` (:2472), `ui_input_narrow` (:2476), `ui_input_path` (:2762), `ui_input_newfile` (:2766), `ui_show_help_lines` (:2770), `ui_try_file_assoc` (:3153), `ui_file_assoc_menu` (:3212), `ui_user_menu` (:3240), `ui_multiline_paste` (:3428), `ui_drive_menu` (:3583), `ui_search_dialog` (:4070), `ui_replace_dialog` (:4144), `ui_overwrite_prompt` (:4226), `ui_replace_prompt` (:4291), `ml_history_add` (:4354), `ui_cmd_history` (:4422), `ui_dir_history` (:4594), `ui_file_history` (:4756), `ui_multiline_history` (:4937), `ui_confirm_cancel` (:5121), `print_term_prompt_ex` (:5332)
 - **Key internal:** `get_color_state_path` (:30), `ui_load_color_state` (:47), `auto_ext_color_attr` (:68), `ui_draw_cmd_suggest` (:689), `ui_exec_single_dialog` (:2097)
 
 ### `src/viewer.c`
@@ -188,4 +188,4 @@
 - **Key internal:** `viewer_build_hex_table` (:50), `viewer_index_lines` (:78), `viewer_draw_bars` (:102), `viewer_draw_hex` (:168), `viewer_draw_text` (:219), `viewer_search` (:286), `viewer_has_panel_file` (:342), `viewer_step_panel_file` (:910)
 
 ### `src/widgets.c`
-- **Public:** `xc_convert_layout_wstr` (:11), `ui_theme_init_default` (:24), `ui_tf_init` (:61), `ui_tf_set_bounds` (:72), `ui_tf_draw` (:78), `ui_tf_place_cursor` (:98), `ui_tf_handle_mouse` (:104), `ui_tf_handle_event` (:113), `ui_btns_draw` (:267), `ui_btns_hit_test` (:299), `ui_cb_draw` (:310), `ui_cb_hit_test` (:317)
+- **Public:** `xc_convert_layout_wstr` (:11), `ui_theme_init_default` (:24), `ui_tf_init` (:69), `ui_tf_set_bounds` (:80), `ui_tf_draw` (:86), `ui_tf_place_cursor` (:106), `ui_tf_handle_mouse` (:112), `ui_tf_handle_event` (:121), `ui_btns_draw` (:275), `ui_btns_hit_test` (:307), `ui_cb_draw` (:318), `ui_cb_hit_test` (:325)

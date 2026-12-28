@@ -48,6 +48,14 @@ static int tf_word_right(const wchar_t *buf, int pos, int len) {
 	return pos;
 }
 
+static int tf_sel_word_right(const wchar_t *buf, int pos, int len) {
+	if (pos < len && tf_is_word_sep(buf[pos])) {
+		while (pos < len && tf_is_word_sep(buf[pos])) pos++;
+	}
+	while (pos < len && !tf_is_word_sep(buf[pos])) pos++;
+	return pos;
+}
+
 static void tf_delete_selection(UiTextField *tf) {
 	if (tf->anchor == -1 || tf->anchor == tf->pos) return;
 	int s1 = (tf->anchor < tf->pos) ? tf->anchor : tf->pos;
@@ -154,7 +162,7 @@ int ui_tf_handle_event(UiTextField *tf, const InputEvent *ev) {
 	}
 	if (ev->action == ACT_WORD_SEL_RIGHT) {
 		if (tf->anchor == -1) tf->anchor = tf->pos;
-		tf->pos = tf_word_right(tf->buf, tf->pos, tf->len);
+		tf->pos = tf_sel_word_right(tf->buf, tf->pos, tf->len);
 		return 1;
 	}
 	if (ev->action == ACT_SHIFT_LEFT) {
